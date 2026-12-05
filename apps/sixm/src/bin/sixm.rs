@@ -1,4 +1,4 @@
-//! The Beginning of 6M, the app: started after the game, on whatever layer
+//! SixM, the app: started after the game, on whatever layer
 //! runs it. It finds the running game, puts the game side into it
 //! (`sixm_hook.dll`, beside it), asks whether to host or to join and what is
 //! needed for that, and then says where the session stands until Enter ends
@@ -8,15 +8,15 @@
 //! running in a program of the VIctory family: the title's code is found by
 //! what it is, not by the program's name (`--into <program name or process
 //! id>` names the process instead). On Linux the app is run inside the
-//! game's own Wine (`6M.sh` does that).
+//! game's own Wine (`SixM.sh` does that).
 //!
 //! The app and the part in the game talk through two small files beside
-//! them (`6m-session.txt`, `6m-status.txt`); `6m.txt` keeps the answers of
+//! them (`sixm-session.txt`, `sixm-status.txt`); `sixm.txt` keeps the answers of
 //! the last time, but for the password.
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("6M is a Windows program: on Linux, 6M.sh runs it inside the running game's Wine.");
+    eprintln!("SixM is a Windows program: on Linux, SixM.sh runs it inside the running game's Wine.");
     std::process::exit(1);
 }
 
@@ -52,9 +52,9 @@ mod app {
     /// The copy the game loads, so the file can be replaced by a newer one
     /// while a game still has the old one.
     const LOADED: &str = "sixm_hook.loaded.dll";
-    const SESSION_FILE: &str = "6m-session.txt";
-    const STATUS_FILE: &str = "6m-status.txt";
-    const ANSWERS_FILE: &str = "6m.txt";
+    const SESSION_FILE: &str = "sixm-session.txt";
+    const STATUS_FILE: &str = "sixm-status.txt";
+    const ANSWERS_FILE: &str = "sixm.txt";
     /// The title's image is larger than this: smaller modules are not read.
     const TITLE_AT_LEAST: usize = 0x460_0000;
 
@@ -200,7 +200,7 @@ mod app {
                 GetExitCodeThread(thread, &mut code);
                 CloseHandle(thread);
                 if code == 0 {
-                    return Err("the game could not load 6M's file (sixm_hook.loaded.dll)");
+                    return Err("the game could not load SixM's file (sixm_hook.loaded.dll)");
                 }
                 Ok(())
             })();
@@ -310,10 +310,10 @@ mod app {
                 "Let friends outside your home network in (asks your router to open the port)",
                 or("internet", "n") == "y",
             );
-            let tests = yes(
-                "Let test players in (the ones steered by keys, with no game)",
-                or("test", "n") == "y",
-            );
+            // Test players (steered by keys, with no game) are let in only
+            // if `test=y` is written into the kept answers (sixm.txt): a
+            // switch for trying things out, not a question.
+            let tests = or("test", "n") == "y";
             let shares = yes(
                 "Share your story with those who join (they get a copy of your newest save)",
                 or("share", "y") == "y",
@@ -368,26 +368,26 @@ mod app {
             session.push_str(&format!("VICTORY_ONLINE_SAVES={named}\n"));
         }
         // The others on the map, and fighting between players: on unless
-        // `map=n` / `fight=n` is written into the kept answers (6m.txt).
+        // `map=n` / `fight=n` is written into the kept answers (sixm.txt).
         session.push_str(&format!(
             "VICTORY_ONLINE_MAP={}\nVICTORY_ONLINE_FIGHT={}\n",
             u8::from(or("map", "y") != "n"),
             u8::from(or("fight", "y") != "n")
         ));
         // Joined, the player starts beside the host: unless `beside=n` is
-        // written into the kept answers (6m.txt).
+        // written into the kept answers (sixm.txt).
         session.push_str(&format!(
             "VICTORY_ONLINE_BESIDE={}\n",
             u8::from(or("beside", "y") != "n")
         ));
         // The host's clock and weather for everyone: on unless `clock=n`
-        // is written into the kept answers (6m.txt).
+        // is written into the kept answers (sixm.txt).
         session.push_str(&format!(
             "VICTORY_ONLINE_CLOCK={}\n",
             u8::from(or("clock", "y") != "n")
         ));
-        // The sign in the game's corner: there unless `indicator=n` is
-        // written into the kept answers (6m.txt).
+        // The sign under the game's clock: there unless `indicator=n` is
+        // written into the kept answers (sixm.txt).
         session.push_str(&format!(
             "VICTORY_ONLINE_INDICATOR={}\n",
             u8::from(or("indicator", "y") != "n")
@@ -453,11 +453,11 @@ mod app {
 
     /// What the watcher did, said in a small file beside the app (and by
     /// the launcher on Linux).
-    const RESULT_FILE: &str = "6m-after-result.txt";
+    const RESULT_FILE: &str = "sixm-after-result.txt";
 
     /// Has the saves looked after once the game `process` has closed, with
     /// nothing more asked of the player: a copy of this program is started
-    /// that outlives this window (`--watch`). On Linux the launcher (6M.sh)
+    /// that outlives this window (`--watch`). On Linux the launcher (SixM.sh)
     /// does that itself, outside Wine, and says so (`SIXM_NATIVE_WATCH`).
     fn arm_watcher(process: u32) {
         use std::os::windows::process::CommandExt;
@@ -487,7 +487,7 @@ mod app {
         use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MessageBoxW};
         let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
         // One watcher for a game: a second one leaves it to the first.
-        let name = wide(&format!("6M-watch-{process}"));
+        let name = wide(&format!("SixM-watch-{process}"));
         // SAFETY: a named mutex held for this program's life.
         let already = unsafe {
             let mutex = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
@@ -518,7 +518,7 @@ mod app {
         };
         let _ = std::fs::write(folder.join(RESULT_FILE), format!("{said}\n"));
         if !said.is_empty() && std::env::var_os("SIXM_QUIET").is_none() {
-            let (text, title) = (wide(&said), wide("The Beginning of 6M"));
+            let (text, title) = (wide(&said), wide("SixM"));
             // SAFETY: a plain message window.
             unsafe {
                 MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
@@ -546,6 +546,8 @@ mod app {
             eprintln!("where this program is could not be told");
             return ExitCode::FAILURE;
         };
+        // Answers kept under the project's earlier name stay known.
+        story::carry_over(&folder);
         // `--watch <process>`: the watcher this program starts for a game.
         if let Some(process) = std::env::args()
             .skip_while(|a| a != "--watch")
@@ -554,7 +556,7 @@ mod app {
         {
             return watch_mode(&folder, process);
         }
-        println!("The Beginning of 6M {}", env!("CARGO_PKG_VERSION"));
+        println!("SixM {}", env!("CARGO_PKG_VERSION"));
         println!("Story mode with friends: start your game, load into the world, then this.\n");
         let started_at = std::time::SystemTime::now();
         let hook: PathBuf = folder.join(HOOK);
@@ -634,12 +636,12 @@ mod app {
                 return ExitCode::FAILURE;
             }
             if let Err(why) = load_into(process, &copy) {
-                eprintln!("6M could not be put into the game: {why}");
+                eprintln!("SixM could not be put into the game: {why}");
                 wait_enter("Press Enter to close");
                 return ExitCode::FAILURE;
             }
         } else {
-            println!("6M is in this game already: only the session changes.");
+            println!("SixM is in this game already: only the session changes.");
             write_whole(&session, &text);
         }
         // What the part in the game says, as it changes.
@@ -650,7 +652,7 @@ mod app {
         // whether the player asked to move into it.
         let (mut story_said, mut offered, mut moving) = (String::new(), String::new(), false);
         let mut saves_told = saves.is_some();
-        println!("In the game, the sign at the top left corner says where the session stands.");
+        println!("In the game, the small tag under the map's clock (bottom left) shows it is on: a green dot and the number of players.");
         println!("Press Enter to leave the session and close.\n");
         loop {
             let now = std::fs::read_to_string(&status).unwrap_or_default();
@@ -695,7 +697,7 @@ mod app {
                 return ExitCode::SUCCESS;
             }
             if now.is_empty() && started.elapsed() > Duration::from_secs(15) && said.is_empty() {
-                println!("the game has not answered: look at 6m.log beside this program.");
+                println!("the game has not answered: look at sixm.log beside this program.");
                 said = "-".into();
             }
             if value(&now, "attached") == "no" {
@@ -759,7 +761,7 @@ mod app {
         // The indicator's setting stays as the session had it.
         let sign = text.lines().find(|l| l.starts_with("VICTORY_ONLINE_INDICATOR=")).unwrap_or_default();
         write_whole(&session, &format!("VICTORY_ONLINE_SESSION=off\n{sign}\n"));
-        println!("left the session. 6M stays in the game, doing nothing, until the game closes.");
+        println!("left the session. SixM stays in the game, doing nothing, until the game closes.");
         if let Some(placed) = &placed {
             println!(
                 "You are still in {}'s story until you close the game; your own saves come back by themselves then.",

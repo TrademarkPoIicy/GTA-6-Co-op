@@ -1,22 +1,22 @@
-//! The Beginning of 6M, the part that lives in the game: loaded into the
+//! SixM, the part that lives in the game: loaded into the
 //! running game by the app (`sixm`), on whatever layer runs the game. It
 //! finds the title's image, checks that it is the build it knows, seats the
 //! game side among the title's scripts (`victory-online-game`), and then
 //! does what the app asks through two small files beside it:
 //!
-//! - `6m-session.txt`, written by the app: the session to be in, as
+//! - `sixm-session.txt`, written by the app: the session to be in, as
 //!   `NAME=value` lines (`VICTORY_ONLINE_SESSION=host|join|off`, `_SERVER`,
 //!   `_PORT`, `_NAME`, `_KEY`, `_INTERNET`, `_TEST`, `_INDICATOR`, `_CLOCK`,
 //!   `_MAP`, `_FIGHT`, `_BESIDE`, `_CROWD`, `_STORY`, `_SAVES`). Read again
 //!   whenever it changes.
-//! - `6m-status.txt`, written here once a second: whether it is attached,
+//! - `sixm-status.txt`, written here once a second: whether it is attached,
 //!   where the session stands, who is in it, what to tell friends, where
 //!   the game's saves are and where the story stands (shared by a host,
 //!   fetched and kept ready for a player who joined; see
 //!   `victory_online::story`). The saves themselves are only read here; it
 //!   is the app that puts a fetched story in place, once the game is closed.
 //!
-//! `6m.log` beside them says what it found. Nothing of the game or of its
+//! `sixm.log` beside them says what it found. Nothing of the game or of its
 //! layer is changed on disk, and a game that is not the known build is left
 //! alone.
 #![cfg(windows)]
@@ -30,10 +30,10 @@ use victory_online::Settings;
 static MODULE: AtomicUsize = AtomicUsize::new(0);
 
 /// The names of the files the app and this part talk through.
-pub const SESSION_FILE: &str = "6m-session.txt";
-pub const STATUS_FILE: &str = "6m-status.txt";
-pub const LOG_FILE: &str = "6m.log";
-pub const TUNE_FILE: &str = "6m-tune.txt";
+pub const SESSION_FILE: &str = "sixm-session.txt";
+pub const STATUS_FILE: &str = "sixm-status.txt";
+pub const LOG_FILE: &str = "sixm.log";
+pub const TUNE_FILE: &str = "sixm-tune.txt";
 
 /// The folder this part's file is in.
 fn folder() -> Option<PathBuf> {
@@ -116,7 +116,7 @@ fn run() {
             .with_writer(std::sync::Mutex::new(log))
             .try_init();
     }
-    tracing::info!(version = env!("CARGO_PKG_VERSION"), "6M: loaded into the game");
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), "SixM: loaded into the game");
     let status = folder.join(STATUS_FILE);
     let attached = match title_image() {
         None => Err("no game of the known build (1.0.2.1) in this program".to_owned()),
@@ -126,13 +126,13 @@ fn run() {
     let found = match attached {
         Ok(found) => found,
         Err(why) => {
-            tracing::warn!(%why, "6M: not attached");
+            tracing::warn!(%why, "SixM: not attached");
             write_whole(&status, &format!("attached=no\nproblem={why}\n"));
             return;
         }
     };
     victory_online_game::set_tune_file(folder.join(TUNE_FILE));
-    // The sign in the game that 6M is there, with a session or without.
+    // The sign in the game that SixM is there, with a session or without.
     victory_online_game::show_indicator(true);
     let session = folder.join(SESSION_FILE);
     let (mut asked, mut stamp) = (Settings::default(), None);
@@ -156,9 +156,9 @@ fn run() {
             });
             saves.clone_from(&wanted.saves);
             if wanted != asked {
-                tracing::info!(mode = ?wanted.mode, server = %wanted.server, port = wanted.port, story = wanted.story, "6M: the app asks for a session");
+                tracing::info!(mode = ?wanted.mode, server = %wanted.server, port = wanted.port, story = wanted.story, "SixM: the app asks for a session");
                 if let Err(why) = victory_online::start(&wanted) {
-                    tracing::warn!(%why, "6M: the session did not start");
+                    tracing::warn!(%why, "SixM: the session did not start");
                 }
                 asked = wanted;
             }

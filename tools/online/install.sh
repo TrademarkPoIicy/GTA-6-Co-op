@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds The Beginning of 6M (xmem online) from this source tree and puts it into its own folder:
+# Builds SixM (xmem online) from this source tree and puts it into its own folder:
 # the game program, the session server, the launcher, the menu's settings
 # file and presets, the icon and a desktop entry.
 #
@@ -78,7 +78,7 @@ if [ "${DESKTOP:-1}" != 0 ] && [ -d "$HOME/Desktop" ]; then
   {
     echo "[Desktop Entry]"
     echo "Type=Application"
-    echo "Name=The Beginning of 6M (xmem build)"
+    echo "Name=SixM (xmem build)"
     echo "Comment=xmem with story mode shared between friends; F1 in the game, then the Online rows. The plain xmem icon starts the game without it."
     echo "Exec=${run:+$run }\"$dest/start.sh\""
     echo "Icon=$icon"

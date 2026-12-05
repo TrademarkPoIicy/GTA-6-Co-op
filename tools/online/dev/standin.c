@@ -4,10 +4,12 @@
 // them, while more threads come and go. Every call must answer 42, before,
 // during and after the app changes the commands' first bytes.
 //
-//   standin.exe <stand-in title image> [seconds] [window]
+//   standin.exe <stand-in title image> [seconds] [window [width height [picture.bmp]]]
 //
 // With "window" it also opens a window as a game has one, for the indicator
-// to sit on.
+// to sit on: plain blue and 1280 by 720 inside, or, with a size, without a
+// frame at the screen's corner in that size, showing the picture (a picture
+// of the real game, to see the indicator as it is there).
 //
 // Once a second it says how many calls were made, how many answered wrong,
 // and how each command begins (56 as the title has it, e9 once ridden on).
@@ -60,15 +62,31 @@ static DWORD WINAPI churn(void *unused) {
   return 0;
 }
 
+static int window_width, window_height;
+static HBITMAP window_picture;
+
 static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
   if (message == WM_DESTROY) {
     PostQuitMessage(0);
     return 0;
   }
+  if (message == WM_PAINT && window_picture) {
+    PAINTSTRUCT paint;
+    HDC dc = BeginPaint(window, &paint), from = CreateCompatibleDC(dc);
+    BITMAP size;
+    GetObjectA(window_picture, sizeof size, &size);
+    HGDIOBJ was = SelectObject(from, window_picture);
+    SetStretchBltMode(dc, HALFTONE);
+    StretchBlt(dc, 0, 0, window_width, window_height, from, 0, 0, size.bmWidth, size.bmHeight, SRCCOPY);
+    SelectObject(from, was);
+    DeleteDC(from);
+    EndPaint(window, &paint);
+    return 0;
+  }
   return DefWindowProcA(window, message, w, l);
 }
 
-// The game's window: plain blue, 1280 by 720 inside.
+// The game's window: plain blue and 1280 by 720 inside, or as asked for.
 static DWORD WINAPI window_thread(void *unused) {
   (void)unused;
   WNDCLASSA kind = {0};
@@ -78,10 +96,15 @@ static DWORD WINAPI window_thread(void *unused) {
   kind.hbrBackground = CreateSolidBrush(RGB(40, 70, 110));
   kind.hCursor = LoadCursor(NULL, IDC_ARROW);
   RegisterClassA(&kind);
-  RECT frame = {0, 0, 1280, 720};
-  AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE);
-  CreateWindowExA(0, "standin-game", "stand-in game", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 120, 90,
-                  frame.right - frame.left, frame.bottom - frame.top, NULL, NULL, kind.hInstance, NULL);
+  if (window_width) {
+    CreateWindowExA(0, "standin-game", "stand-in game", WS_POPUP | WS_VISIBLE, 0, 0, window_width, window_height,
+                    NULL, NULL, kind.hInstance, NULL);
+  } else {
+    RECT frame = {0, 0, 1280, 720};
+    AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE);
+    CreateWindowExA(0, "standin-game", "stand-in game", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 120, 90,
+                    frame.right - frame.left, frame.bottom - frame.top, NULL, NULL, kind.hInstance, NULL);
+  }
   MSG message;
   while (GetMessageA(&message, NULL, 0, 0) > 0) {
     TranslateMessage(&message);
@@ -92,9 +115,14 @@ static DWORD WINAPI window_thread(void *unused) {
 
 int main(int argc, char **argv) {
   if (argc < 2) {
-    fprintf(stderr, "usage: standin.exe <stand-in title image> [seconds] [window]\n");
+    fprintf(stderr, "usage: standin.exe <stand-in title image> [seconds] [window [width height [picture.bmp]]]\n");
     return 2;
   }
+  if (argc > 5) {
+    window_width = atoi(argv[4]);
+    window_height = atoi(argv[5]);
+  }
+  if (argc > 6) window_picture = (HBITMAP)LoadImageA(NULL, argv[6], IMAGE_BITMAP, 0, 0, LR_LOADFROMFILE);
   if (argc > 3) CloseHandle(CreateThread(NULL, 0, window_thread, NULL, 0, NULL));
   int seconds = argc > 2 ? atoi(argv[2]) : 120;
   unsigned char *image = (unsigned char *)LoadLibraryA(argv[1]);

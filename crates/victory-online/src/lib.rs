@@ -54,7 +54,7 @@ pub struct Settings {
     /// without a second game.
     pub test: bool,
     /// The indicator in the game (`VICTORY_ONLINE_INDICATOR`; shown unless
-    /// 0): a small sign at the corner of the game's window that says where
+    /// 0): a small sign under the clock of the game's map that says where
     /// the session stands.
     pub indicator: bool,
     /// The host's clock and weather for everyone (`VICTORY_ONLINE_CLOCK`;
@@ -305,37 +305,38 @@ pub enum Mood {
     Working,
     /// In a session.
     Good,
-    /// Something is wrong; the text says what.
+    /// Something is wrong (what, the app's window or the menu says).
     Bad,
 }
 
 impl Status {
-    /// What the indicator in the game says of this: short enough for a
-    /// corner of the screen. `always`: say so too when no session is asked
-    /// for (the app, which a player has just put into the game), instead
-    /// of nothing (the layer's built-in version, which is always there).
+    /// What the indicator in the game says of this, kept as short as the
+    /// game's own clock it sits under: the name, and after it the number of
+    /// players in the session ("SixM · 2"), "…" on the way in, "!" when
+    /// something is wrong (what, the app's window or the menu says); the
+    /// dot's colour says the rest. `always`: say so too when no session is
+    /// asked for (the app, which a player has just put into the game),
+    /// instead of nothing (the layer's built-in version, which is always
+    /// there).
     pub fn indicator(&self, always: bool) -> Option<Indicator> {
-        let say = |mood, text: String| Some(Indicator { mood, text: format!("6M \u{b7} {text}") });
+        let say = |mood, after: &str| {
+            let text = if after.is_empty() { "SixM".to_owned() } else { format!("SixM \u{b7} {after}") };
+            Some(Indicator { mood, text })
+        };
         if !self.problem.is_empty() {
-            return say(Mood::Bad, shortened(&self.problem, 64));
+            return say(Mood::Bad, "!");
         }
-        let players = |n: usize| format!("{n} player{}", if n == 1 { "" } else { "s" });
-        match (self.phase, self.mode) {
-            (Phase::Off, _) if always => say(Mood::Quiet, "on, no session".into()),
-            (Phase::Off, _) => None,
-            (Phase::Connecting, Mode::Host) => say(Mood::Working, "starting the session\u{2026}".into()),
-            (Phase::Connecting, _) => say(Mood::Working, "joining\u{2026}".into()),
-            (Phase::Lost, _) => say(Mood::Working, "lost the host, asking again\u{2026}".into()),
-            (Phase::Refused(_), _) => say(Mood::Bad, shortened(&self.line(), 64)),
-            (Phase::Joined, Mode::Host) => {
-                say(Mood::Good, format!("hosting \u{b7} {}", players(self.members.len().max(1))))
-            }
-            (Phase::Joined, _) => {
-                say(Mood::Good, format!("in session \u{b7} {}", players(self.members.len().max(1))))
-            }
+        match self.phase {
+            Phase::Off if always => say(Mood::Quiet, ""),
+            Phase::Off => None,
+            Phase::Connecting | Phase::Lost => say(Mood::Working, "\u{2026}"),
+            Phase::Refused(_) => say(Mood::Bad, "!"),
+            Phase::Joined => say(Mood::Good, &self.members.len().max(1).to_string()),
         }
     }
+}
 
+impl Status {
     /// The names of the others in the session (not the player's own).
     pub fn others(&self) -> Vec<String> {
         self.members
@@ -344,16 +345,6 @@ impl Status {
             .map(|m| m.name.clone())
             .collect()
     }
-}
-
-/// `text`, cut to `most` characters with an ellipsis if it is longer.
-fn shortened(text: &str, most: usize) -> String {
-    if text.chars().count() <= most {
-        return text.to_owned();
-    }
-    let mut cut: String = text.chars().take(most.saturating_sub(1)).collect();
-    cut.push('\u{2026}');
-    cut
 }
 
 /// Whether the indicator in the game is wanted: as the last settings a
@@ -885,6 +876,27 @@ pub fn add_hit(to: u8, amount: u16) {
     }
 }
 
+/// This game saw `amount` of damage done to its stand-in for one of the
+/// host's people (`number` among them; `check` their model in short).
+pub fn add_crowd_hit(number: u16, check: u32, amount: u16) {
+    if let Some(session) = lock(&SESSION).as_ref()
+        && let Some(client) = lock(&session.shared).client.as_mut()
+    {
+        client.crowd_hit(number, check, amount);
+    }
+}
+
+/// Hosting: the hits on this game's people that joined players' games saw
+/// since last asked: (the player who dealt it, the one hit, the check, how
+/// much).
+pub fn take_crowd_hits() -> Vec<(u8, u16, u32, u16)> {
+    let Some(session) = lock(&SESSION).as_ref().map(|s| Arc::clone(&s.shared)) else {
+        return Vec::new();
+    };
+    let mut shared = lock(&session);
+    shared.client.as_mut().map_or_else(Vec::new, client::Client::take_crowd_damage)
+}
+
 /// The damage other players' games dealt this player since last asked:
 /// (who dealt it, how much).
 pub fn take_hits() -> Vec<(String, u16)> {
@@ -965,30 +977,33 @@ mod tests {
             via: Via::ThisPc,
         };
         let mut status = Status::default();
-        // No session: nothing for the built-in version, a word from the app.
+        // No session: nothing for the built-in version, the name from the app.
         assert_eq!(status.indicator(false), None);
         let quiet = status.indicator(true).expect("said");
-        assert_eq!((quiet.mood, quiet.text.as_str()), (Mood::Quiet, "6M \u{b7} on, no session"));
+        assert_eq!((quiet.mood, quiet.text.as_str()), (Mood::Quiet, "SixM"));
         status.mode = Mode::Host;
         status.phase = Phase::Connecting;
-        assert_eq!(status.indicator(false).expect("said").mood, Mood::Working);
+        let working = status.indicator(false).expect("said");
+        assert_eq!((working.mood, working.text.as_str()), (Mood::Working, "SixM \u{b7} \u{2026}"));
+        // In a session: how many players are in it, the host's game and a
+        // joined one alike.
         status.phase = Phase::Joined;
         status.me = Some(0);
         status.members = vec![member(0, "Ann")];
         let alone = status.indicator(false).expect("said");
-        assert_eq!((alone.mood, alone.text.as_str()), (Mood::Good, "6M \u{b7} hosting \u{b7} 1 player"));
+        assert_eq!((alone.mood, alone.text.as_str()), (Mood::Good, "SixM \u{b7} 1"));
         status.members.push(member(1, "Bo"));
-        assert_eq!(status.indicator(false).expect("said").text, "6M \u{b7} hosting \u{b7} 2 players");
+        assert_eq!(status.indicator(false).expect("said").text, "SixM \u{b7} 2");
         assert_eq!(status.others(), ["Bo"]);
         status.mode = Mode::Join;
-        assert_eq!(status.indicator(false).expect("said").text, "6M \u{b7} in session \u{b7} 2 players");
+        assert_eq!(status.indicator(false).expect("said").text, "SixM \u{b7} 2");
         status.phase = Phase::Lost;
         assert_eq!(status.indicator(false).expect("said").mood, Mood::Working);
-        // What is wrong is said, cut to fit a corner of the screen.
-        status.problem = "port 47600 could not be opened: ".to_owned() + &"x".repeat(80);
+        // Something wrong: a mark and the red dot; what it is, the app's
+        // window says.
+        status.problem = "port 47600 could not be opened".to_owned();
         let bad = status.indicator(false).expect("said");
-        assert_eq!(bad.mood, Mood::Bad);
-        assert!(bad.text.chars().count() <= 5 + 64 && bad.text.ends_with('\u{2026}'), "{}", bad.text);
+        assert_eq!((bad.mood, bad.text.as_str()), (Mood::Bad, "SixM \u{b7} !"));
     }
 
     #[test]

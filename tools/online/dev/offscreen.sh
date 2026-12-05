@@ -11,7 +11,8 @@
 #   offscreen.sh log                    the game's output so far
 #   offscreen.sh stop                   end the game and the display, unload the mute sink
 #
-# One game at a time: it refuses while another runs. Work files go to
+# One game at a time: it refuses while another runs, and says so if another
+# was started in the same moment. Work files go to
 # ${WORK:-~/.cache/xmem-online-dev} (not /tmp: that is emptied by a restart).
 set -u
 tree=$(cd "$(dirname "$(readlink -f "$0")")/../../.." && pwd)
@@ -47,6 +48,19 @@ case "${1:-}" in
       EXE="$tree/target/x86_64-pc-windows-msvc/release/victory.exe" \
       ./run.sh play MUTE=1 VICTORY_NATIVE_INPUT=0 VICTORY_ONLINE=1 VICTORY_ONLINE_DEBUG=47611 \
       "VICTORY_MENU_DEFS=Z:${tree//\//\\}\\run.conf.default" "$@" < /dev/null > "$work/game.log" 2>&1 &
+    # Another game may have been started in the same moment (the check
+    # above and the start are not one step): then this one was refused, and
+    # the game that runs is somebody else's, not to be touched.
+    for _ in $(seq 16); do
+      grep -q "^already running" "$work/game.log" 2> /dev/null && break
+      sleep 0.5
+    done
+    if grep -q "^already running" "$work/game.log" 2> /dev/null; then
+      echo "another game was started first: this one was not started (the game that runs is not this script's)"
+      kill -TERM -- "-$(cat "$work/shell.pid")" 2> /dev/null
+      rm -f "$work/shell.pid" "$work/display" "$work/bus"
+      exit 1
+    fi
     echo "started on $(display); its output: $work/game.log (the start screen comes after about 95 s)"
     ;;
   keys)

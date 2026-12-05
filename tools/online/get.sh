@@ -1,67 +1,79 @@
 #!/usr/bin/env bash
-# The Beginning of 6M: the one-line install for Linux.
+# SixM: the one-line install for Linux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/get.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/SixM/main/tools/online/get.sh | bash
 #
-# gets, into ~/6M:
-#
-# - the app (~/6M/6M, with a "The Beginning of 6M" icon in the applications
-#   menu and on the desktop): start
-#   your game first, on whatever VIctory layer runs it, load into the world,
-#   then the app; it finds the running game, attaches to it, and asks whether
-#   to host or to join. It changes the running game's code to attach, so
-#   save first;
-# - the two small programs that need no game: the test player (a second
-#   player steered with W A S D, for checking that a host can be reached, with
-#   a "The Beginning of 6M: test player" icon) and the session server.
+# gets the app into ~/SixM/SixM, with a "SixM" icon in the applications menu
+# and on the desktop: start your game first, on whatever VIctory layer runs
+# it, load into the world, then the app; it finds the running game, attaches
+# to it, and asks whether to host or to join. It changes the running game's
+# code to attach, so save first.
 #
 # The layer in this repository (Linux, AMD card) also has it built in: give
 # the path of a working VIctory xmem checkout
 # (https://github.com/lobomfz/VIctory-xmem) and it also gets the source,
 # builds the game program with it built in against that checkout, and makes a
-# "The Beginning of 6M" icon:
+# "SixM (xmem build)" icon:
 #
-#   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/get.sh | XMEM_GAME=/path/to/xmem bash
+#   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/SixM/main/tools/online/get.sh | XMEM_GAME=/path/to/xmem bash
 #
 # To take it away again: the same line with remove.sh in place of get.sh.
 #
-# SIXM_HOME=<folder> puts it elsewhere than ~/6M; SIXM_DESKTOP=0 makes no
+# SIXM_HOME=<folder> puts it elsewhere than ~/SixM; SIXM_DESKTOP=0 makes no
 # icons. Nothing of the game is downloaded or included: only this
 # project's own programs.
+#
+# The project was called "The Beginning of 6M" before, and its app 6M: an
+# install of that name (in ~/6M) is replaced by this one, and the answers it
+# kept carry over.
 set -euo pipefail
-repo=${SIXM_REPO:-TrademarkPoIicy/The-Beginning-of-6M}
-dest=${SIXM_HOME:-$HOME/6M}
-need() { command -v "$1" > /dev/null || { echo "6M: this needs $1 installed"; exit 1; }; }
+repo=${SIXM_REPO:-TrademarkPoIicy/SixM}
+dest=${SIXM_HOME:-$HOME/SixM}
+need() { command -v "$1" > /dev/null || { echo "SixM: this needs $1 installed"; exit 1; }; }
 need curl
 if [ "$(uname -s)" != Linux ] || [ "$(uname -m)" != x86_64 ]; then
-  echo "6M: this installer is for 64-bit Linux (on Windows, see the README)"; exit 1
+  echo "SixM: this installer is for 64-bit Linux (on Windows, see the README)"; exit 1
 fi
-mkdir -p "$dest/bin"
-echo "6M: getting the test player and the session server into $dest/bin"
-for file in 6M-test-player-linux 6M-server-linux; do
-  curl -fL --progress-bar -o "$dest/bin/$file.new" "https://github.com/$repo/releases/latest/download/$file"
-  chmod +x "$dest/bin/$file.new"
-  mv -f "$dest/bin/$file.new" "$dest/bin/$file"
-done
+mkdir -p "$dest"
 # The app: the program, the part it puts into the running game, the script
 # that runs them inside the game's own Wine, and the small program that
 # moves saves by hand. Only those four files are taken out of the download.
-echo "6M: getting the app into $dest/6M"
+echo "SixM: getting the app into $dest/SixM"
 need tar
-curl -fL --progress-bar -o "$dest/6M-linux.tar.gz.new" "https://github.com/$repo/releases/latest/download/6M-linux.tar.gz"
-tar -xzf "$dest/6M-linux.tar.gz.new" -C "$dest" --no-same-owner 6M/6M.exe 6M/sixm_hook.dll 6M/6M.sh 6M/6M-saves
-rm -f "$dest/6M-linux.tar.gz.new"
-chmod +x "$dest/6M/6M.sh" "$dest/6M/6M-saves"
-# Opened by a click, the test player asks for the host's address, port and
-# password, then takes the keys.
-cat > "$dest/test-player.sh" <<LAUNCH
-#!/usr/bin/env bash
-exec "$dest/bin/6M-test-player-linux" "\$@"
-LAUNCH
-chmod +x "$dest/test-player.sh"
-# The launchers: one in the applications menu (every desktop has one: look
-# for "6M"), and one on the desktop itself, with the icon. A terminal opens
-# with each, since both ask their questions there.
+curl -fL --progress-bar -o "$dest/SixM-linux.tar.gz.new" "https://github.com/$repo/releases/latest/download/SixM-linux.tar.gz"
+tar -xzf "$dest/SixM-linux.tar.gz.new" -C "$dest" --no-same-owner SixM/SixM.exe SixM/sixm_hook.dll SixM/SixM.sh SixM/SixM-saves
+rm -f "$dest/SixM-linux.tar.gz.new"
+chmod +x "$dest/SixM/SixM.sh" "$dest/SixM/SixM-saves"
+# An install from before the project's new name (the app 6M, in ~/6M): the
+# answers it kept (among them where the game's saves are) carry over, and it
+# goes. Not while a game runs or its watcher waits for one to close: it may
+# be attached to that game and looking after the player's saves, so it is
+# left until the game is closed.
+before=$HOME/6M
+before_left=
+if [ -d "$before/6M" ] && [ "$before" != "$dest" ]; then
+  if [ ! -f "$dest/SixM/sixm.txt" ] && [ -f "$before/6M/6m.txt" ]; then
+    cp "$before/6M/6m.txt" "$dest/SixM/sixm.txt"
+  fi
+  if grep -qsE 'victory-image-|game_scarlett_master' /proc/[0-9]*/maps 2> /dev/null \
+    || pgrep -f "6m-watch-of-" > /dev/null 2>&1; then
+    before_left=1
+  else
+    for file in 6M.exe sixm_hook.dll sixm_hook.loaded.dll 6M.sh 6M-saves 6m-session.txt 6m-status.txt 6m.log \
+      6m-tune.txt 6m.txt 6m-watch.txt 6m-after-result.txt 6m-after.txt; do
+      rm -f "$before/6M/$file"
+    done
+    rmdir "$before/6M" 2> /dev/null || true
+    rm -f "$before/icon.svg" "$before/test-player.sh" "$before/6M-linux.tar.gz.new" \
+      "$before/bin/6M-test-player-linux" "$before/bin/6M-server-linux"
+    rmdir "$before/bin" 2> /dev/null || true
+    rmdir "$before" 2> /dev/null || true
+    echo "SixM: the earlier install (6M, in $before) is replaced by this one"
+  fi
+fi
+# The launcher: in the applications menu (every desktop has one: look for
+# "SixM") and on the desktop itself, with the icon. A terminal opens with
+# it, since it asks its questions there.
 terminal=$(command -v ptyxis || command -v gnome-terminal || command -v kgx || command -v konsole \
   || command -v xfce4-terminal || command -v alacritty || command -v kitty || command -v foot || command -v xterm || true)
 case "$terminal" in
@@ -75,7 +87,7 @@ esac
 # The icon: two players, linked (an original drawing, kept here as text).
 cat > "$dest/icon.svg" <<'SVG'
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <!-- The Beginning of 6M: two players, linked. An original drawing. -->
+  <!-- SixM: two players, linked. An original drawing. -->
   <defs>
     <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#16213e"/>
@@ -117,14 +129,13 @@ if [ "${SIXM_DESKTOP:-1}" != 0 ]; then
       if command -v gio > /dev/null; then gio set -t string "$entry" metadata::trusted true 2> /dev/null || true; fi
     done
   }
-  launcher 6M-app.desktop "The Beginning of 6M" \
+  launcher SixM.desktop "SixM" \
     "Start your game first, on any VIctory layer, then this: it attaches to the running game and hosts or joins a session." \
-    "$dest/6M/6M.sh"
-  launcher 6M-test-player.desktop "The Beginning of 6M: test player" \
-    "A second player in a host's game, steered from this keyboard with W A S D. Asks for the host's address and password." \
-    "$dest/test-player.sh"
+    "$dest/SixM/SixM.sh"
+  # The icons of the project's earlier name.
+  rm -f "$apps/6M-app.desktop" "$desktop/6M-app.desktop" "$apps/6M-test-player.desktop" "$desktop/6M-test-player.desktop"
   if command -v update-desktop-database > /dev/null; then update-desktop-database "$apps" 2> /dev/null || true; fi
-  launchers="in the applications menu (look for \"6M\") and on the desktop ($desktop)"
+  launchers="in the applications menu (look for \"SixM\") and on the desktop ($desktop)"
 else
   launchers=
 fi
@@ -132,9 +143,9 @@ if [ -n "${XMEM_GAME:-}" ]; then
   need git
   need cargo
   if [ ! -x "$XMEM_GAME/run.sh" ] || [ ! -d "$XMEM_GAME/deps/msvc" ]; then
-    echo "6M: $XMEM_GAME is not a set-up VIctory xmem checkout (run its ./setup.sh first)"; exit 1
+    echo "SixM: $XMEM_GAME is not a set-up VIctory xmem checkout (run its ./setup.sh first)"; exit 1
   fi
-  echo "6M: getting the source into $dest/src"
+  echo "SixM: getting the source into $dest/src"
   if [ -d "$dest/src/.git" ]; then
     git -C "$dest/src" pull --ff-only
   else
@@ -144,20 +155,17 @@ if [ -n "${XMEM_GAME:-}" ]; then
   ln -sfn "$(cd "$XMEM_GAME" && pwd)/deps" "$dest/src/deps"
   XMEM_GAME=$(cd "$XMEM_GAME" && pwd) DESKTOP=${SIXM_DESKTOP:-1} "$dest/src/tools/online/install.sh" "$dest/app"
   echo
-  echo "6M: installed. Start it with the \"The Beginning of 6M\" desktop icon or $dest/app/start.sh;"
+  echo "SixM: installed. Start it with the \"SixM (xmem build)\" desktop icon or $dest/app/start.sh;"
   echo "    in the game press F1: the first rows are Online (host or join)."
-else
-  echo
-  echo "6M: the test player and the session server are in $dest/bin."
-  echo "    Test player: the \"The Beginning of 6M: test player\" icon, or $dest/test-player.sh"
-  echo "    Session server: $dest/bin/6M-server-linux --help"
-  echo "    Built into the layer instead (Linux, AMD card, a VIctory xmem checkout):"
-  echo "    run this again with XMEM_GAME=/path/to/your/xmem/checkout in front of bash."
 fi
 echo
-echo "6M: the app is in $dest/6M. Start your game, load into the world, then"
-echo "    \"The Beginning of 6M\"${launchers:+ $launchers}, or $dest/6M/6M.sh"
+echo "SixM: the app is in $dest/SixM. Start your game, load into the world, then"
+echo "    \"SixM\"${launchers:+ $launchers}, or $dest/SixM/SixM.sh"
 if [ -n "$launchers" ]; then
   echo "    If the icon on the desktop will not start: right-click it, Allow Launching."
 fi
 echo "    It changes the running game's code to attach: save first."
+if [ -n "$before_left" ]; then
+  echo "    The earlier install (6M, in $before) is left while a game runs: close the game"
+  echo "    and run this line again, and it goes."
+fi

@@ -368,9 +368,12 @@ struct Avatar {
     health_set_ms: f64,
     dead_here_ms: Option<f64>,
     was_dead: bool,
-    /// One of the host's people, not a player: nothing is said of it in
-    /// the log, and nobody fights it.
+    /// One of the host's people, not a player (nothing is said of it in
+    /// the log): their number among the host's people. What is done to
+    /// their stand-in here is told to the host's game, which does it to
+    /// the one themselves.
     of_the_crowd: bool,
+    crowd_number: u16,
 }
 
 /// A vehicle here that one of the players drives: where a passenger's
@@ -401,6 +404,17 @@ impl Avatar {
             dead_here_ms: None,
             was_dead: false,
             of_the_crowd: false,
+            crowd_number: 0,
+        }
+    }
+
+    /// Tells the game of whoever this stand-in stands for that this game's
+    /// player hurt them by `amount`.
+    fn tell_hit(&self, amount: u16) {
+        if self.of_the_crowd {
+            victory_online::add_crowd_hit(self.crowd_number, self.model as u32, amount);
+        } else {
+            victory_online::add_hit(self.player, amount);
         }
     }
 
@@ -458,8 +472,10 @@ impl Avatar {
                     .is_some_and(|r| r[0] & 1 != 0)
                 {
                     let amount = before.min(i32::from(u16::MAX)) as u16;
-                    victory_online::add_hit(self.player, amount);
-                    tracing::info!(player = %self.name, amount, "online: this player struck them down");
+                    self.tell_hit(amount);
+                    if !self.of_the_crowd {
+                        tracing::info!(player = %self.name, amount, "online: this player struck them down");
+                    }
                 }
                 // The player lives (again, or still: what killed the
                 // stand-in here did not kill them): the stand-in is made
@@ -490,9 +506,11 @@ impl Avatar {
                 .is_some_and(|r| r[0] & 1 != 0);
                 if by_me {
                     let amount = (before - here).min(i32::from(u16::MAX)) as u16;
-                    victory_online::add_hit(self.player, amount);
+                    self.tell_hit(amount);
                     call(Native::ClearEntityLastDamageEntity, Args::new().entity(id));
-                    tracing::info!(player = %self.name, amount, "online: this player hurt them");
+                    if !self.of_the_crowd {
+                        tracing::info!(player = %self.name, amount, "online: this player hurt them");
+                    }
                 }
             }
             self.health = Some(here);
@@ -531,21 +549,7 @@ impl Avatar {
 
     unsafe fn remove_car(&mut self) {
         // SAFETY: as `remove`.
-        unsafe {
-            match self.car {
-                Car::Here { model, entity, id } => {
-                    if exists(id) {
-                        engine::destroy(entity);
-                    }
-                    call(Native::SetModelAsNoLongerNeeded, Args::new().cell(model));
-                }
-                Car::Loading { model, .. } | Car::Asked { model, .. } => {
-                    call(Native::SetModelAsNoLongerNeeded, Args::new().cell(model));
-                }
-                Car::None | Car::Failed { .. } => {}
-            }
-        }
-        self.car = Car::None;
+        unsafe { drop_car(&mut self.car) };
     }
 
     /// The vehicle this stand-in drives here, if it is here.
@@ -639,7 +643,7 @@ impl Avatar {
                         self.seated = false;
                         return;
                     }
-                    if !self.of_the_crowd && self.fight(id, me, state, now) {
+                    if self.fight(id, me, state, now) {
                         return;
                     }
                     if state.has(flag::IN_VEHICLE) {
@@ -754,122 +758,167 @@ impl Avatar {
                 }
                 self.remove_car();
             }
-            match &self.car {
-                Car::None => {
-                    if !asks_model(Native::IsModelValid, want.model) {
-                        self.car = Car::Failed {
-                            model: want.model,
-                            until: now + 6.0 * RETRY_MS,
-                        };
-                        return;
+            let Some(vid) = car_step(&mut self.car, want, now) else {
+                match self.car {
+                    // The title took it away: made again at the next step.
+                    Car::None => self.seated = false,
+                    // Meanwhile they stand where the vehicle is.
+                    Car::Failed { .. } => {
+                        if coords(id).is_none_or(|here| far(here, want.position) > 3.0) {
+                            place(id, want.position, state.heading);
+                        }
                     }
-                    call(Native::RequestModel, Args::new().cell(want.model).flag(false));
-                    self.car = Car::Loading {
+                    _ => {}
+                }
+                return;
+            };
+            if !self.seated {
+                call(
+                    Native::SetPedIntoVehicle,
+                    Args::new().entity(id).entity(vid).int(-1),
+                );
+                self.seated = true;
+                self.walk = None;
+            }
+            let Some(here) = coords(vid) else { return };
+            if far(here, want.position) > tune.car_warp_m {
+                place(vid, want.position, want.rotation[2]);
+            }
+            call(
+                Native::SetEntityRotation,
+                Args::new().entity(vid).vector(want.rotation).int(2).flag(true),
+            );
+            call(
+                Native::SetEntityVelocity,
+                Args::new().entity(vid).vector(steer(want, here, tune)),
+            );
+        }
+    }
+}
+
+/// Takes a vehicle made here out of the world, or lets go of what was
+/// asked for it.
+unsafe fn drop_car(car: &mut Car) {
+    // SAFETY: on the script thread; an entity is touched only while the
+    // title says it is there.
+    unsafe {
+        match *car {
+            Car::Here { model, entity, id } => {
+                if exists(id) {
+                    engine::destroy(entity);
+                }
+                call(Native::SetModelAsNoLongerNeeded, Args::new().cell(model));
+            }
+            Car::Loading { model, .. } | Car::Asked { model, .. } => {
+                call(Native::SetModelAsNoLongerNeeded, Args::new().cell(model));
+            }
+            Car::None | Car::Failed { .. } => {}
+        }
+    }
+    *car = Car::None;
+}
+
+/// One step of having a vehicle of `want`'s model here, where `want` says:
+/// its model is loaded, the title is asked for it, and it is looked for
+/// among the world's vehicles. The vehicle, once it is here.
+unsafe fn car_step(car: &mut Car, want: &VehicleState, now: f64) -> Option<Entity> {
+    // SAFETY (whole body): commands of the title, on its script thread.
+    unsafe {
+        match car {
+            Car::None => {
+                if !asks_model(Native::IsModelValid, want.model) {
+                    *car = Car::Failed {
                         model: want.model,
-                        since: now,
+                        until: now + 6.0 * RETRY_MS,
+                    };
+                    return None;
+                }
+                call(Native::RequestModel, Args::new().cell(want.model).flag(false));
+                *car = Car::Loading {
+                    model: want.model,
+                    since: now,
+                };
+                None
+            }
+            Car::Loading { model, since } => {
+                let (model, since) = (*model, *since);
+                if asks_model(Native::HasModelLoaded, model) {
+                    let mut before = Vec::with_capacity(256);
+                    engine::each_vehicle(|v| before.push(v));
+                    let at = [want.position[0], want.position[1], want.position[2] + 0.3];
+                    *car = if engine::ask_vehicle(model, at, want.rotation[2]) {
+                        Car::Asked {
+                            model,
+                            since: now,
+                            at,
+                            before,
+                        }
+                    } else {
+                        Car::Failed {
+                            model,
+                            until: now + RETRY_MS,
+                        }
+                    };
+                } else if now - since > MODEL_WAIT_MS {
+                    call(Native::SetModelAsNoLongerNeeded, Args::new().cell(model));
+                    *car = Car::Failed {
+                        model,
+                        until: now + RETRY_MS,
                     };
                 }
-                Car::Loading { model, since } => {
-                    let (model, since) = (*model, *since);
-                    if asks_model(Native::HasModelLoaded, model) {
-                        let mut before = Vec::with_capacity(256);
-                        engine::each_vehicle(|v| before.push(v));
-                        let at = [want.position[0], want.position[1], want.position[2] + 0.3];
-                        self.car = if engine::ask_vehicle(model, at, want.rotation[2]) {
-                            Car::Asked {
-                                model,
-                                since: now,
-                                at,
-                                before,
-                            }
-                        } else {
-                            Car::Failed {
-                                model,
-                                until: now + RETRY_MS,
-                            }
-                        };
-                    } else if now - since > MODEL_WAIT_MS {
-                        call(Native::SetModelAsNoLongerNeeded, Args::new().cell(model));
-                        self.car = Car::Failed {
-                            model,
-                            until: now + RETRY_MS,
-                        };
+                None
+            }
+            Car::Asked {
+                model,
+                since,
+                at,
+                before,
+            } => {
+                let (model, since, at) = (*model, *since, *at);
+                let mut found = None;
+                engine::each_vehicle(|v| {
+                    if found.is_none()
+                        && !before.contains(&v)
+                        && engine::model_key(v) == Some(model)
+                        && let Some(vid) = script_id(v)
+                        && coords(vid).is_some_and(|c| far(c, at) < 12.0)
+                    {
+                        found = Some((v, vid));
                     }
-                }
-                Car::Asked {
-                    model,
-                    since,
-                    at,
-                    before,
-                } => {
-                    let (model, since, at) = (*model, *since, *at);
-                    let mut found = None;
-                    engine::each_vehicle(|v| {
-                        if found.is_none()
-                            && !before.contains(&v)
-                            && engine::model_key(v) == Some(model)
-                            && let Some(vid) = script_id(v)
-                            && coords(vid).is_some_and(|c| far(c, at) < 12.0)
-                        {
-                            found = Some((v, vid));
-                        }
-                    });
-                    if let Some((entity, vid)) = found {
-                        keep(vid);
-                        call(
-                            Native::SetVehicleEngineOn,
-                            Args::new().entity(vid).flag(true).flag(true).flag(false),
-                        );
-                        self.car = Car::Here {
-                            model,
-                            entity,
-                            id: vid,
-                        };
-                    } else if now - since > CAR_WAIT_MS {
-                        call(Native::SetModelAsNoLongerNeeded, Args::new().cell(model));
-                        self.car = Car::Failed {
-                            model,
-                            until: now + RETRY_MS,
-                        };
-                    }
-                }
-                Car::Here { id: vid, .. } => {
-                    let vid = *vid;
-                    if !exists(vid) {
-                        self.car = Car::None;
-                        self.seated = false;
-                        return;
-                    }
-                    if !self.seated {
-                        call(
-                            Native::SetPedIntoVehicle,
-                            Args::new().entity(id).entity(vid).int(-1),
-                        );
-                        self.seated = true;
-                        self.walk = None;
-                    }
-                    let Some(here) = coords(vid) else { return };
-                    if far(here, want.position) > tune.car_warp_m {
-                        place(vid, want.position, want.rotation[2]);
-                    }
+                });
+                if let Some((entity, vid)) = found {
+                    keep(vid);
                     call(
-                        Native::SetEntityRotation,
-                        Args::new().entity(vid).vector(want.rotation).int(2).flag(true),
+                        Native::SetVehicleEngineOn,
+                        Args::new().entity(vid).flag(true).flag(true).flag(false),
                     );
-                    call(
-                        Native::SetEntityVelocity,
-                        Args::new().entity(vid).vector(steer(want, here, tune)),
-                    );
+                    *car = Car::Here {
+                        model,
+                        entity,
+                        id: vid,
+                    };
+                } else if now - since > CAR_WAIT_MS {
+                    call(Native::SetModelAsNoLongerNeeded, Args::new().cell(model));
+                    *car = Car::Failed {
+                        model,
+                        until: now + RETRY_MS,
+                    };
                 }
-                Car::Failed { until, .. } => {
-                    if now >= *until {
-                        self.car = Car::None;
-                    }
-                    // Meanwhile they stand where the vehicle is.
-                    if coords(id).is_none_or(|here| far(here, want.position) > 3.0) {
-                        place(id, want.position, state.heading);
-                    }
+                None
+            }
+            Car::Here { id: vid, .. } => {
+                let vid = *vid;
+                if !exists(vid) {
+                    *car = Car::None;
+                    return None;
                 }
+                Some(vid)
+            }
+            Car::Failed { until, .. } => {
+                if now >= *until {
+                    *car = Car::None;
+                }
+                None
             }
         }
     }
@@ -892,6 +941,9 @@ struct World {
     /// people as shown here (their number, their stand-in).
     crowd_was: Vec<(u16, Option<(f64, Vec3)>, Option<(f64, Vec3)>)>,
     crowd: Vec<(u16, Avatar)>,
+    /// Joined: the host's empty vehicles as shown here (their number, the
+    /// vehicle made for them).
+    parked: Vec<(u16, Car)>,
     crowd_ms: f64,
     /// When the world's clock and weather were last told or followed.
     world_ms: f64,
@@ -924,6 +976,7 @@ static WORLD: Mutex<World> = Mutex::new(World {
     },
     crowd_was: Vec::new(),
     crowd: Vec::new(),
+    parked: Vec::new(),
     crowd_ms: f64::MIN,
     world_ms: f64::MIN,
     weather_held: false,
@@ -1309,6 +1362,10 @@ const CROWD_MOST: usize = 20;
 const CROWD_EVERY_MS: f64 = 200.0;
 /// A joined game shows those of them within this far of its own player.
 const CROWD_SHOWN_M: f32 = 150.0;
+/// The host's empty vehicles are told among its people, under numbers with
+/// this bit set (a state with no person in it); no more than this many.
+const EMPTY_CAR: u16 = 0x8000;
+const EMPTY_CARS_MOST: usize = 12;
 
 /// Hosting: tells the session the people near the player (not the player,
 /// not the others' stand-ins): the nearest, each under their place in the
@@ -1337,7 +1394,7 @@ unsafe fn tell_crowd(world: &mut World, me: Entity, here: Vec3, now: f64) {
             let Some(id) = script_id(record) else { return };
             let Some(at) = coords(id) else { return };
             let apart = far(at, here);
-            if apart <= CROWD_REACH_M && !asks(Native::IsEntityDead, id) {
+            if apart <= CROWD_REACH_M {
                 near.push((apart, number, id));
             }
         });
@@ -1358,7 +1415,100 @@ unsafe fn tell_crowd(world: &mut World, me: Entity, here: Vec3, now: f64) {
                 people.push((number, state));
             }
         }
+        // The empty vehicles near the player (nobody at the wheel; not the
+        // vehicles made here for the others' stand-ins): told as a state
+        // with no person in it, under numbers of their own.
+        let made_here: Vec<usize> = world
+            .avatars
+            .iter()
+            .filter_map(|a| match a.car {
+                Car::Here { entity, .. } => Some(entity),
+                _ => None,
+            })
+            .collect();
+        let mut empty: Vec<(f32, u16, Entity, Vec3)> = Vec::new();
+        engine::each_vehicle_at(|number, record| {
+            if number >= EMPTY_CAR || made_here.contains(&record) {
+                return;
+            }
+            let Some(id) = script_id(record) else { return };
+            let Some(at) = coords(id) else { return };
+            let apart = far(at, here);
+            if apart > CROWD_REACH_M {
+                return;
+            }
+            let driven = call(Native::GetPedInVehicleSeat, Args::new().entity(id).int(-1))
+                .and_then(entity_of)
+                .is_some();
+            if !driven {
+                empty.push((apart, number, id, at));
+            }
+        });
+        empty.sort_by(|a, b| a.0.total_cmp(&b.0));
+        empty.truncate(EMPTY_CARS_MOST);
+        for (_, number, id, at) in empty {
+            let Some(rotation) = call(Native::GetEntityRotation, Args::new().entity(id).int(2))
+                .map(vector_of)
+                .filter(|r| r.iter().all(|c| c.is_finite()))
+            else {
+                continue;
+            };
+            let model = model(id);
+            if model == 0 {
+                continue;
+            }
+            people.push((
+                EMPTY_CAR | number,
+                PlayerState {
+                    time: (now as u32).max(1),
+                    flags: flag::IN_VEHICLE,
+                    position: at,
+                    vehicle: VehicleState {
+                        model,
+                        position: at,
+                        rotation,
+                        velocity: [0.0; 3],
+                        seat: 0,
+                    },
+                    ..PlayerState::default()
+                },
+            ));
+        }
         victory_online::tell_crowd(people);
+        // What joined players' games saw done to their stand-ins for these
+        // people is done to the people themselves: by the stand-in of the
+        // player who did it, so that the one hurt knows whom to answer.
+        for (from, number, check, amount) in victory_online::take_crowd_hits() {
+            let Some(record) = engine::person_at(number) else { continue };
+            if Some(record) == mine || engine::model_key(record).map(|k| k as u32) != Some(check) {
+                continue;
+            }
+            let Some(id) = script_id(record) else { continue };
+            let Some(health) = call(Native::GetEntityHealth, Args::new().entity(id)).map(|r| r[0] as i32) else {
+                continue;
+            };
+            if health <= 0 {
+                continue;
+            }
+            let by = world
+                .avatars
+                .iter()
+                .find(|a| a.player == from)
+                .and_then(|a| match a.stage {
+                    Stage::Here { id, .. } => Some(id),
+                    _ => None,
+                })
+                .unwrap_or([0, 0]);
+            call(
+                Native::SetEntityHealth,
+                Args::new()
+                    .entity(id)
+                    .int((health - i32::from(amount)).max(0))
+                    .entity(by)
+                    .flag(false)
+                    .flag(false),
+            );
+        }
     }
 }
 
@@ -1393,7 +1543,61 @@ unsafe fn follow_crowd(world: &mut World, me: Entity, now: f64, seats: &[Seatabl
             }
         }
         world.crowd.retain(|(number, _)| views.iter().any(|(n, _)| n == number));
+        // The vehicle this game's player sits in is theirs to drive, also
+        // if it is one of the host's empty ones made here.
+        let mine = vehicle_of(me);
+        for (number, car) in &mut world.parked {
+            if !views.iter().any(|(n, _)| n == number) {
+                match car {
+                    // Gone from the host's world: from here too, unless
+                    // this game's player has taken it (then it is let be).
+                    Car::Here { id, .. } if Some(*id) == mine => *car = Car::None,
+                    _ => drop_car(car),
+                }
+            }
+        }
+        world.parked.retain(|(number, _)| views.iter().any(|(n, _)| n == number));
         for (number, state) in views {
+            if number & EMPTY_CAR != 0 {
+                // An empty vehicle: made here, and kept where the host's
+                // stands.
+                if !engine::can_vehicles() || state.vehicle.model == 0 {
+                    continue;
+                }
+                let at = match world.parked.iter().position(|(n, _)| *n == number) {
+                    Some(at) => at,
+                    None => {
+                        if world.parked.len() >= EMPTY_CARS_MOST {
+                            continue;
+                        }
+                        world.parked.push((number, Car::None));
+                        world.parked.len() - 1
+                    }
+                };
+                let car = &mut world.parked[at].1;
+                // Another vehicle under that number: the old one goes.
+                let other = match car {
+                    Car::None => false,
+                    Car::Loading { model, .. }
+                    | Car::Asked { model, .. }
+                    | Car::Here { model, .. }
+                    | Car::Failed { model, .. } => *model != state.vehicle.model,
+                };
+                if other {
+                    drop_car(car);
+                }
+                if let Some(vid) = car_step(car, &state.vehicle, now)
+                    && Some(vid) != mine
+                    && coords(vid).is_some_and(|c| far(c, state.vehicle.position) > 1.0)
+                {
+                    place(vid, state.vehicle.position, state.vehicle.rotation[2]);
+                    call(
+                        Native::SetEntityRotation,
+                        Args::new().entity(vid).vector(state.vehicle.rotation).int(2).flag(true),
+                    );
+                }
+                continue;
+            }
             let view = View {
                 id: 0,
                 name: String::new(),
@@ -1407,6 +1611,7 @@ unsafe fn follow_crowd(world: &mut World, me: Entity, now: f64, seats: &[Seatabl
                     }
                     let mut avatar = Avatar::new(&view);
                     avatar.of_the_crowd = true;
+                    avatar.crowd_number = number;
                     world.crowd.push((number, avatar));
                     world.crowd.len() - 1
                 }
@@ -1425,6 +1630,11 @@ unsafe fn dismiss_crowd(world: &mut World) {
     }
     world.crowd.clear();
     world.crowd_was.clear();
+    for (_, car) in &mut world.parked {
+        // SAFETY: on the title's script thread.
+        unsafe { drop_car(car) };
+    }
+    world.parked.clear();
 }
 
 /// A joined player is put beside the host once, at the start of the
@@ -1689,6 +1899,7 @@ pub(super) unsafe fn tick() {
     unsafe {
         if !victory_online::active() {
             for avatar in &mut world.avatars {
+                tracing::info!(player = %avatar.name, "online: is gone from here");
                 avatar.remove();
             }
             world.avatars.clear();
@@ -1796,7 +2007,7 @@ pub(super) unsafe fn tick() {
         // game shows them in place of its own.
         match victory_online::crowd_part() {
             victory_online::CrowdPart::None => {
-                if !world.crowd.is_empty() || !world.crowd_was.is_empty() {
+                if !world.crowd.is_empty() || !world.crowd_was.is_empty() || !world.parked.is_empty() {
                     dismiss_crowd(world);
                 }
             }

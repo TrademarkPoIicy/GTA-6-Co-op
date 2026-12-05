@@ -214,6 +214,14 @@ struct Fetching {
 const CROWD_MOST: usize = 64;
 const CROWD_GONE_MS: f64 = 1_500.0;
 
+/// Who a hit was dealt to: another player, or one of the host's people
+/// (their number, and the check that it is still them).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Struck {
+    Player(u8),
+    OfTheCrowd(u16, u32),
+}
+
 /// A hit is sent this many times, this far apart: one that is lost on the
 /// way does not go unfelt.
 const HIT_SENDS: u8 = 5;
@@ -255,9 +263,13 @@ pub struct Client {
     sent_time: u32,
     ping_sent_ms: f64,
     heard_ms: f64,
-    /// Hits this player's game dealt, on their way out: (the player hit,
-    /// the hit's number, the damage, times sent, when last).
-    hits_out: Vec<(u8, u32, u16, u8, f64)>,
+    /// Hits this player's game dealt, on their way out: (who was hit, the
+    /// hit's number, the damage, times sent, when last).
+    hits_out: Vec<(Struck, u32, u16, u8, f64)>,
+    /// Hits on this game's people (it hosts) that joined players' games
+    /// saw, not yet handed to the game: (who dealt it, the one hit, the
+    /// check that it is still them, how much).
+    crowd_damage: Vec<(u8, u16, u32, u16)>,
     hit_seq: u32,
     /// Hits taken: which of each player's were counted already, and the
     /// damage not yet handed to the game: (who dealt it, how much).
@@ -323,6 +335,7 @@ impl Client {
                 .map_or(1, |d| (d.as_millis() & 0xffff_ffff) as u32),
             hits_seen: Vec::new(),
             damage: Vec::new(),
+            crowd_damage: Vec::new(),
             crowd: Vec::new(),
             world: None,
             story_wanted: false,
@@ -371,13 +384,44 @@ impl Client {
             return;
         }
         self.hit_seq = self.hit_seq.wrapping_add(1);
-        self.hits_out.push((to, self.hit_seq, amount, 0, f64::MIN));
+        self.hits_out.push((Struck::Player(to), self.hit_seq, amount, 0, f64::MIN));
+    }
+
+    /// This player's game saw `amount` of damage done to its stand-in for
+    /// one of the host's people (`number` among them; `check` their model
+    /// in short): told to the host's game.
+    pub fn crowd_hit(&mut self, number: u16, check: u32, amount: u16) {
+        if amount == 0 || self.phase != Phase::Joined || self.hits_out.len() >= 256 {
+            return;
+        }
+        self.hit_seq = self.hit_seq.wrapping_add(1);
+        self.hits_out.push((Struck::OfTheCrowd(number, check), self.hit_seq, amount, 0, f64::MIN));
+    }
+
+    /// Hosting: the hits on this game's people that joined players' games
+    /// saw since last asked: (who dealt it, the one hit, the check, how
+    /// much).
+    pub fn take_crowd_damage(&mut self) -> Vec<(u8, u16, u32, u16)> {
+        std::mem::take(&mut self.crowd_damage)
     }
 
     /// The damage other players' games dealt this player since last asked:
     /// (who dealt it, how much).
     pub fn take_damage(&mut self) -> Vec<(u8, u16)> {
         std::mem::take(&mut self.damage)
+    }
+
+    /// Whether hit `seq` of player `from` is one not counted yet (hits on
+    /// a player and on the host's people are numbered as one row).
+    fn hit_is_new(&mut self, from: u8, seq: u32) -> bool {
+        let at = match self.hits_seen.iter().position(|(who, _)| *who == from) {
+            Some(at) => at,
+            None => {
+                self.hits_seen.push((from, Window::default()));
+                self.hits_seen.len() - 1
+            }
+        };
+        self.hits_seen[at].1.take(seq)
     }
 
     /// Hits on their way out: each is sent [`HIT_SENDS`] times.
@@ -391,8 +435,17 @@ impl Client {
             }
         }
         self.hits_out.retain(|hit| hit.3 < HIT_SENDS);
-        for (other, seq, amount) in due {
-            self.send(&Message::Hit { other, seq, amount });
+        for (struck, seq, amount) in due {
+            self.send(&match struck {
+                Struck::Player(other) => Message::Hit { other, seq, amount },
+                Struck::OfTheCrowd(number, check) => Message::CrowdHit {
+                    other: 0,
+                    number,
+                    check,
+                    seq,
+                    amount,
+                },
+            });
         }
     }
 
@@ -694,15 +747,19 @@ impl Client {
                 }
             }
             Message::Hit { other, seq, amount } if self.server_run.is_some() => {
-                let at = match self.hits_seen.iter().position(|(from, _)| *from == other) {
-                    Some(at) => at,
-                    None => {
-                        self.hits_seen.push((other, Window::default()));
-                        self.hits_seen.len() - 1
-                    }
-                };
-                if self.hits_seen[at].1.take(seq) && self.damage.len() < 1024 {
+                if self.hit_is_new(other, seq) && self.damage.len() < 1024 {
                     self.damage.push((other, amount));
+                }
+            }
+            Message::CrowdHit {
+                other,
+                number,
+                check,
+                seq,
+                amount,
+            } if self.server_run.is_some() => {
+                if self.hit_is_new(other, seq) && self.crowd_damage.len() < 1024 {
+                    self.crowd_damage.push((other, number, check, amount));
                 }
             }
             Message::StoryIs { id, size } if self.server_run.is_some() => self.story_is(id, size, now_ms),

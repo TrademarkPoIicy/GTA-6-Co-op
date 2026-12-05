@@ -1,4 +1,4 @@
-# The Beginning of 6M
+# SixM
 
 Story mode shared between friends. Each player runs
 their own game on their own PC, and the layer shows the others in it,
@@ -8,8 +8,12 @@ sealed with the session's password, to a session one of the players hosts.
 
 This repository is [VIctory xmem](https://github.com/lobomfz/VIctory-xmem)
 (itself [VIctory](https://github.com/Marvisak/VIctory) for Linux with an AMD
-card) with The Beginning of 6M built in. It contains source code only: nothing of the game.
+card) with SixM built in. It contains source code only: nothing of the game.
 Every player needs their own lawfully obtained copy, the same build.
+
+(Until version 0.10.0 the project was called "The Beginning of 6M" and its
+app 6M. The install lines below replace an install of that name; the lines
+of that time lead here too.)
 
 ## Install
 
@@ -22,10 +26,12 @@ join (the host's address, the port, a name, the session's password). Every
 player runs it, the host too; each game then shows the others, and what
 each player does goes both ways through the host.
 
-While it is there, a small sign at the top left corner of the game's
-window says so and where the session stands ("6M · hosting · 2 players"):
-a green dot in a session, amber on the way in, red when something is
-wrong, grey with no session, and for a few seconds who joined or left. It
+While it is there, a small tag under the clock of the game's map (at the
+left foot of the picture) says so: a dot (green in a session, amber on the
+way in, red when something is wrong, grey with no session), the name, and
+how many players are in the session ("SixM · 2"); for a few seconds, who
+joined or left ("+Ann", "−Bo"). It is made to look like the game's clock, a
+little smaller, and stays there whether the game shows its map or not. It
 takes no clicks and no keys. (It lies over the game's window: a game in
 exclusive full screen on Windows hides it.)
 
@@ -45,13 +51,16 @@ other.)
 host at the start of the session. Each of the others has a blip on the
 game's map and radar. Players can fight: what you do to another player's
 character (shoot, hit, run over) hurts that player in their own game and
-can kill them. All three are new and not yet tried in a real game; each
-has a switch (see the how-to).
+can kill them. The first two have been seen in the real game; fighting
+needs two full games and has not. Each has a switch (see the how-to).
 
 **The host's people for everyone** (a switch, off until set: new and
-heavy). The host's game tells the people near the host, and a joined game
-shows those in place of its own people and traffic. The first part of one
-world of people; not yet tried in a real game.
+heavy). The host's game tells the people and the empty vehicles near the
+host, and a joined game shows those in place of its own people and
+traffic. A joined player can hurt and kill the people shown: it is done to
+the one themselves in the host's game, by that player's stand-in there.
+The telling has been seen in the real game; the showing needs two full
+games and has not.
 
 **The host's clock and weather.** While playing, everyone's game is kept at
 the host's time of day and weather: the host's game tells them once a
@@ -59,26 +68,23 @@ second, a joined game is set to them (and has its own weather back when it
 leaves). The rest of keeping the worlds alike while playing (people and
 traffic, missions and cutscenes) is not there yet: see "Where it stands".
 
-**New.** The app has attached to a real game and shown another player in
-it; the story handover and the shared clock and weather have not yet been
-tried in a real game. The app
-changes the running game's code to attach, so save first: a crash is
-possible.
+**Where it stands**, in short: on Linux the app has been tried on the real
+game, alone with a test player (see "Where it stands" for what was seen);
+two full games together and Windows have not. The app changes the running
+game's code to attach, so save first: a crash is possible.
 
-**Linux**, one line: the app (in `~/6M/6M`), the test player and the
-session server, with "The Beginning of 6M" and "The Beginning of 6M: test
-player" icons in the applications menu and on the desktop:
+**Linux**, one line: the app (in `~/SixM/SixM`), with a "SixM" icon in the
+applications menu and on the desktop:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/get.sh | bash
+curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/SixM/main/tools/online/get.sh | bash
 ```
 
-**Windows**, one line (PowerShell): the app and the test player (in
-`%LOCALAPPDATA%\6M`), with "The Beginning of 6M" and "6M test player" icons
-on the desktop:
+**Windows**, one line (PowerShell): the app (in `%LOCALAPPDATA%\SixM`), with
+a "SixM" icon on the desktop:
 
 ```powershell
-irm https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/get.ps1 | iex
+irm https://raw.githubusercontent.com/TrademarkPoIicy/SixM/main/tools/online/get.ps1 | iex
 ```
 
 ### Built into the layer
@@ -86,33 +92,28 @@ irm https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/t
 The layer in this repository (Linux, AMD card) also has it built in, with
 Online rows in the game's F1 menu. Give the install line your set-up
 VIctory xmem checkout; it then also builds the game program and makes a
-"The Beginning of 6M (xmem build)" desktop icon:
+"SixM (xmem build)" desktop icon:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/get.sh | XMEM_GAME=/path/to/xmem bash
+curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/SixM/main/tools/online/get.sh | XMEM_GAME=/path/to/xmem bash
 ```
-
-### The test player
-
-A second player steered with W A S D, needing no game: it asks for the
-host's address, port and password, and a character then moves in the
-host's game. It is how to check that a host can be reached before anything
-else. Both install lines above get it, with its own icon.
 
 ### Uninstall
 
-**Linux**, one line: removes what the install above put in `~/6M` and its
-icons, and nothing else (not the xmem checkout, the game or saves):
+**Linux**, one line: removes what the install above put in `~/SixM` and its
+icons (and an install from before the new name, in `~/6M`), and nothing
+else (not the xmem checkout, the game or saves):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/remove.sh | bash
+curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/SixM/main/tools/online/remove.sh | bash
 ```
 
-**Windows**, one line (PowerShell): removes `%LOCALAPPDATA%\6M` and the two
-icons on the desktop.
+**Windows**, one line (PowerShell): removes `%LOCALAPPDATA%\SixM` and the
+icon on the desktop (and an install from before the new name, in
+`%LOCALAPPDATA%\6M`).
 
 ```powershell
-irm https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/remove.ps1 | iex
+irm https://raw.githubusercontent.com/TrademarkPoIicy/SixM/main/tools/online/remove.ps1 | iex
 ```
 
 Either way, if another player's story is in place of your saves, your own
@@ -130,20 +131,43 @@ menu, joining over a home network, over Tailscale and from the internet
 (the host's router is asked to open the port), the others' characters
 appearing and following on foot, the test player.
 
-**The app**, in a real game (Linux, this layer): it has attached (every
-command found), hosted, and shown a player who joined. On stand-ins for a
-running game (programs whose threads call the two commands the app rides
-on without pause, at the title's own places; `tools/online/dev/standin.sh`)
-it is tried from end to end at every change: found by its code, its part
-put in while those threads run (over a billion calls, none answered
-wrong), hosting with a test player joining, joining a server, the
-indicator over the stand-in's window, and the story handed from one
-stand-in to another. **The story handover has been tried on stand-ins
-only, the shared clock and weather between test programs only, and nothing
-of the app has been run on Windows.** Its source:
-`apps/sixm` (the app and the part it puts into the game),
+**The app**, tried on the real game (Linux, this layer; `tools/online/dev/
+gametest.sh` runs the game off-screen and the app on it, with a test
+player and a server on the same PC), 5 December 2026, version 0.9.0:
+
+- it found the game, put its part in and attached (every command found);
+- hosting: the story was packed from the game's own saves and shared, a
+  test player joined, a stand-in was made for it, and the test player was
+  told where the game's player is, the game's clock and weather, and the
+  people near the player (20 of them);
+- the indicator showed over the game, and a map blip was made for the
+  other player (the style the game took: `BLIP_STYLE_FRIENDLY`);
+- joining a server: the game's clock was set to the one told (night, seen
+  in the picture), and its player was put beside the one who was there
+  first (150 m away; it ended some 6 m from them, on the ground);
+- the story: an older save put in place as a host's story was the one the
+  game's Continue took (the player stood somewhere else, at another time
+  of day), and when that game was closed the player's own saves came back
+  by themselves, every file as before.
+
+The indicator of 0.10.0 (the tag under the game's clock) was drawn in the
+real game the same day in an earlier, larger form: under the clock, in the
+clock's own tones, smooth. Its final, smaller form, and the 0.10.0 app
+under its new name, have been tried only on the stand-in (there the tag is
+drawn over a picture of the real game at full size).
+
+On stand-ins for a running game (`tools/online/dev/standin.sh`) the same is
+tried from end to end at every change, with two stand-ins handing the
+story from one to the other.
+
+**Not yet seen in a real game:** two full games together (so: fighting
+between players, the host's people shown in a joined game and hurt from
+there, the host's empty parked cars shown there, how smooth another's
+driving looks), the blip on the radar itself, and anything of the app on
+Windows (the Windows install and uninstall lines have been read, not run).
+Its source: `apps/sixm` (the app and the part it puts into the game),
 `crates/victory-online-game` (the game side, shared with the built-in
-version), `tools/online/6M.sh` (runs it inside the game's Wine on Linux).
+version), `tools/online/SixM.sh` (runs it inside the game's Wine on Linux).
 
 **Not yet, either way:** each game is still its own world with the others
 moving through it. Bringing the worlds together is being built in steps:

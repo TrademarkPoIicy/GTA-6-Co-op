@@ -253,6 +253,31 @@ impl Server {
                     self.send(addr, &message);
                 }
             }
+            Message::CrowdHit {
+                number,
+                check,
+                seq,
+                amount,
+                ..
+            } => {
+                let host = self
+                    .clients
+                    .iter()
+                    .find(|c| c.id != id && Via::of(c.addr.ip()) == Via::ThisPc)
+                    .map(|c| c.addr);
+                if let Some(to) = host {
+                    self.send(
+                        to,
+                        &Message::CrowdHit {
+                            other: id,
+                            number,
+                            check,
+                            seq,
+                            amount,
+                        },
+                    );
+                }
+            }
             Message::Hit { other, seq, amount } => {
                 if let Some(to) = self.clients.iter().find(|c| c.id == other && c.id != id).map(|c| c.addr) {
                     self.send(to, &Message::Hit { other: id, seq, amount });

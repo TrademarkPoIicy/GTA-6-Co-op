@@ -1,38 +1,72 @@
-# The Beginning of 6M: the one-line install for Windows (PowerShell).
+# SixM: the one-line install for Windows (PowerShell).
 #
-#   irm https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/get.ps1 | iex
+#   irm https://raw.githubusercontent.com/TrademarkPoIicy/SixM/main/tools/online/get.ps1 | iex
 #
-# puts the app (6M.exe, the part it puts into the running game, and the small
-# program that moves saves) and the test player into %LOCALAPPDATA%\6M, and
-# makes two icons on the desktop: "The Beginning of 6M" and "6M test player".
+# puts the app (SixM.exe, the part it puts into the running game, and the
+# small program that moves saves) into %LOCALAPPDATA%\SixM, and makes an icon
+# on the desktop: "SixM".
 # Nothing else is put on the PC: no service, no registry entries, no start-up
 # item. To take it away again: the same line with remove.ps1 in place of
 # get.ps1.
+#
+# The project was called "The Beginning of 6M" before, and its app 6M: an
+# install of that name (in %LOCALAPPDATA%\6M) is replaced by this one, and the
+# answers it kept carry over.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$repo = 'TrademarkPoIicy/The-Beginning-of-6M'
+$repo = 'TrademarkPoIicy/SixM'
 $latest = "https://github.com/$repo/releases/latest/download"
-$dest = Join-Path $env:LOCALAPPDATA '6M'
+$dest = Join-Path $env:LOCALAPPDATA 'SixM'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 
-Write-Host "6M: getting the app into $dest"
-$zip = Join-Path $dest '6M-windows.zip'
-Invoke-WebRequest -UseBasicParsing -Uri "$latest/6M-windows.zip" -OutFile $zip
+Write-Host "SixM: getting the app into $dest"
+$zip = Join-Path $dest 'SixM-windows.zip'
+Invoke-WebRequest -UseBasicParsing -Uri "$latest/SixM-windows.zip" -OutFile $zip
 try {
-    # The zip holds a folder, 6M, with the app's files.
+    # The zip holds a folder, SixM, with the app's files.
     Expand-Archive -Force -Path $zip -DestinationPath $dest
 } catch {
-    Write-Host '6M: the files could not be replaced. Close the 6M window and run this again.'
+    Write-Host 'SixM: the files could not be replaced. Close the SixM window and run this again.'
     throw
 }
 Remove-Item $zip
 
-Write-Host '6M: getting the test player'
-Invoke-WebRequest -UseBasicParsing -Uri "$latest/6M-test-player-windows.exe" -OutFile (Join-Path $dest '6M-test-player.exe')
+# An install from before the project's new name (the app 6M, in
+# %LOCALAPPDATA%\6M): the answers it kept (among them where the game's saves
+# are) carry over, and it goes. Not while its program runs (its window, or
+# the watcher it leaves behind while a game runs, which looks after the
+# player's saves) or while a game has its part in it: then it is left until
+# the game is closed.
+$before = Join-Path $env:LOCALAPPDATA '6M'
+$beforeApp = Join-Path $before '6M'
+$beforeLeft = $false
+if (Test-Path $beforeApp) {
+    $kept = Join-Path $beforeApp '6m.txt'
+    $keep = Join-Path $dest 'SixM\sixm.txt'
+    if ((Test-Path $kept) -and -not (Test-Path $keep)) { Copy-Item $kept $keep }
+    $busy = $false
+    if (Get-Process -Name '6M' -ErrorAction SilentlyContinue) { $busy = $true }
+    # The part it put into a running game is a file that cannot be removed
+    # while that game runs: that tells whether one does.
+    $loaded = Join-Path $beforeApp 'sixm_hook.loaded.dll'
+    if ((-not $busy) -and (Test-Path $loaded)) {
+        try { Remove-Item $loaded -ErrorAction Stop } catch { $busy = $true }
+    }
+    if ($busy) {
+        $beforeLeft = $true
+    } else {
+        try {
+            Remove-Item -Recurse -Force $before
+            Write-Host "SixM: the earlier install (6M, in $before) is replaced by this one"
+        } catch {
+            $beforeLeft = $true
+        }
+    }
+}
 
 # The icon: two players, linked (an original drawing, kept here as text).
-$icon = Join-Path $dest '6M.ico'
+$icon = Join-Path $dest 'SixM.ico'
 $drawing = @'
 AAABAAIAMDAAAAEAIACoJQAAJgAAACAgAAABACAAqBAAAM4lAAAoAAAAMAAAAGAAAAABACAAAAAAAAAkAADDDgAAww4AAAAAAAAAAAAAAAAAABwQCwAcEAsA
 GxALABsPCw8bDwtbGg8LsRoPC+UaDwv6Gg8L/xoPC/8aDwv/Gg8L/xoPC/8aDwv/Gg8L/xoPC/8aDwv/Gg8L/xoPC/8aDwv/Gg8L/xoPC/8aDwv/Gg8L/xoP
@@ -192,12 +226,14 @@ AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 '@
 [IO.File]::WriteAllBytes($icon, [Convert]::FromBase64String(($drawing -replace '\s', '')))
 
-# The icons on the desktop.
+# The icon on the desktop.
 $desktop = [Environment]::GetFolderPath('Desktop')
 $shell = New-Object -ComObject WScript.Shell
+# The icons of the project's earlier name.
+Remove-Item (Join-Path $desktop '6M test player.lnk') -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $desktop 'The Beginning of 6M.lnk') -ErrorAction SilentlyContinue
 $icons = @(
-    @{ Name = 'The Beginning of 6M'; Target = (Join-Path $dest '6M\6M.exe'); About = 'Start your game first, then this: it attaches to the running game and hosts or joins a session.' },
-    @{ Name = '6M test player'; Target = (Join-Path $dest '6M-test-player.exe'); About = 'A second player in a host''s game, steered from this keyboard with W A S D.' }
+    @{ Name = 'SixM'; Target = (Join-Path $dest 'SixM\SixM.exe'); About = 'Start your game first, then this: it attaches to the running game and hosts or joins a session.' }
 )
 foreach ($one in $icons) {
     $link = $shell.CreateShortcut((Join-Path $desktop ($one.Name + '.lnk')))
@@ -209,8 +245,11 @@ foreach ($one in $icons) {
 }
 
 Write-Host ''
-Write-Host '6M: installed. On your desktop:'
-Write-Host '    "The Beginning of 6M": start your game, load into the world, then open it.'
-Write-Host '    "6M test player": a second player steered with W A S D, needing no game.'
+Write-Host 'SixM: installed. On your desktop:'
+Write-Host '    "SixM": start your game, load into the world, then open it.'
 Write-Host "    The files are in $dest."
 Write-Host '    The app changes the running game''s code to attach: save first.'
+if ($beforeLeft) {
+    Write-Host "    The earlier install (6M, in $before) is left while it or a game runs:"
+    Write-Host '    close the game and run this line again, and it goes.'
+}

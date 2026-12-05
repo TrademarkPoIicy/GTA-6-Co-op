@@ -568,6 +568,15 @@ const _: () = assert!(std::mem::offset_of!(Pool, slots) == 0x28);
 /// # Safety
 /// On a thread of the title's scripts.
 pub(crate) unsafe fn each_vehicle(mut each: impl FnMut(usize)) {
+    // SAFETY: as this function's.
+    unsafe { each_vehicle_at(|_, record| each(record)) }
+}
+
+/// Every vehicle of the world: (its place in the pool, its record).
+///
+/// # Safety
+/// On a thread of the title's scripts.
+pub(crate) unsafe fn each_vehicle_at(mut each: impl FnMut(u16, usize)) {
     let (base, size) = (BASE.load(Ordering::Relaxed), SIZE.load(Ordering::Relaxed));
     if VEHICLE_POOL + 8 > size {
         return;
@@ -597,7 +606,7 @@ pub(crate) unsafe fn each_vehicle(mut each: impl FnMut(usize)) {
             }
             let record = pool.storage + i * pool.stride as usize;
             if *((record + ENTITY_KIND) as *const u8) == KIND_VEHICLE {
-                each(record);
+                each(i as u16, record);
             }
         }
     }
@@ -644,6 +653,24 @@ pub(crate) unsafe fn each_person(mut each: impl FnMut(u16, usize)) {
             }
         }
     }
+}
+
+/// The person at `number` in the pool of the world's people, if one is
+/// there now.
+///
+/// # Safety
+/// On a thread of the title's scripts.
+pub(crate) unsafe fn person_at(number: u16) -> Option<usize> {
+    let mut found = None;
+    // SAFETY: as this function's.
+    unsafe {
+        each_person(|n, record| {
+            if n == number {
+                found = Some(record);
+            }
+        });
+    }
+    found
 }
 
 #[cfg(test)]

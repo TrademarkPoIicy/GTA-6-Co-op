@@ -86,10 +86,10 @@ VICTORY_ONLINE_BESIDE=1
 # label: Host's clock and weather
 VICTORY_ONLINE_CLOCK=1
 
-# A small sign at the top left corner of the game while a session is asked
-# for: where it stands ("6M - hosting - 2 players"), a dot for how it goes
-# (green in a session, amber on the way in, red when something is wrong), and
-# for a few seconds who joined or left. 0 takes it away.
+# A small tag under the clock of the game's map while a session is asked
+# for: a dot for how it goes (green in a session, amber on the way in, red
+# when something is wrong), the name and how many players are in the session
+# ("SixM - 2"), and for a few seconds who joined or left. 0 takes it away.
 # choices: 1|0
 # label: Indicator
 VICTORY_ONLINE_INDICATOR=1

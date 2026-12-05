@@ -1,4 +1,4 @@
-//! xmem online in the layer: The Beginning of 6M built in.
+//! xmem online in the layer: SixM built in.
 //!
 //! The game side is `victory-online-game`, shared with the app that attaches
 //! to a running game; here it is seated before the title runs, when the run

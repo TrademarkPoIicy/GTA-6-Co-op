@@ -25,7 +25,7 @@
 # before all of it (the game saves by itself while it runs). Pictures of the
 # off-screen desktop and every log are kept in the work folder.
 #
-# Usage: gametest.sh <folder with 6M.exe, sixm_hook.dll and 6M.sh>
+# Usage: gametest.sh <folder with SixM.exe, sixm_hook.dll and SixM.sh>
 #        KEEP=1 gametest.sh ...   leaves the game running at the end
 #                                 (end it with offscreen.sh stop; the saves
 #                                 are then not put back by this script)
@@ -40,15 +40,17 @@ host=$tree/target/host/release
 player=${PLAYER:-$host/examples/shadow}
 server=${SERVER:-$host/xmem-online-server}
 story=${STORY_TOOL:-$host/examples/story}
-from=${1:?usage: gametest.sh <folder with 6M.exe, sixm_hook.dll and 6M.sh>}
+from=${1:?usage: gametest.sh <folder with SixM.exe, sixm_hook.dll and SixM.sh>}
 data=$game/local/data
 rm -rf "$run"
-mkdir -p "$run/6M"
-cp -f "$from/6M.exe" "$from/sixm_hook.dll" "$from/6M.sh" "$run/6M/" || exit 1
+mkdir -p "$run/SixM"
+cp -f "$from/SixM.exe" "$from/sixm_hook.dll" "$from/SixM.sh" "$run/SixM/" || exit 1
 # The saves' tool beside the launcher (it looks after the saves once the
 # game has closed): the release's, or this tree's build.
-cp -f "$from/6M-saves" "$run/6M/" 2> /dev/null || cp -f "$story" "$run/6M/6M-saves" || exit 1
-chmod +x "$run/6M/6M.sh" "$run/6M/6M-saves"
+cp -f "$from/SixM-saves" "$run/SixM/" 2> /dev/null || cp -f "$story" "$run/SixM/SixM-saves" || exit 1
+chmod +x "$run/SixM/SixM.sh" "$run/SixM/SixM-saves"
+# Test players are let in by a switch in the app's kept answers.
+echo "test=y" > "$run/SixM/sixm.txt"
 said() { echo "[$(date +%H:%M:%S)] $*"; }
 failed=0
 check() { # check <what> <command...>
@@ -59,10 +61,17 @@ wait_for() { # wait_for <seconds> <pattern> <file>
   for _ in $(seq $(($1 * 2))); do grep -q -- "$2" "$3" 2> /dev/null && return 0; sleep 0.5; done
   return 1
 }
+# The game this script started: a process with the title's image in it that
+# was started from this tree's build (another game, somebody else's test or
+# the player's own, is never taken for it).
 game_pid() {
+  local pid
   for maps in /proc/[0-9]*/maps; do
     if grep -q 'victory-image-' "$maps" 2> /dev/null; then
-      maps=${maps#/proc/}; echo "${maps%/maps}"; return
+      pid=${maps#/proc/}; pid=${pid%/maps}
+      if tr '\0' '\n' < "/proc/$pid/environ" 2> /dev/null | grep -qxF "EXE=$tree/target/x86_64-pc-windows-msvc/release/victory.exe"; then
+        echo "$pid"; return
+      fi
     fi
   done
 }
@@ -71,7 +80,7 @@ shot() { "$dev/offscreen.sh" shot "$1" > /dev/null 2>&1 && cp -f "$work/$1.png" 
 # the game said it put it.
 indicator() {
   local at
-  at=$(sed 's/\x1b\[[0-9;]*m//g' "$run/6M/6m.log" | sed -n 's/.*the indicator is shown over the game.* x=\([0-9-]*\) y=\([0-9-]*\).*/\1 \2/p' | tail -1)
+  at=$(sed 's/\x1b\[[0-9;]*m//g' "$run/SixM/sixm.log" | sed -n 's/.*the indicator is shown over the game.* x=\([0-9-]*\) y=\([0-9-]*\).*/\1 \2/p' | tail -1)
   [ -n "$at" ] && [ -f "$run/$1-full.png" ] || return 1
   set -- "$1" $at
   magick "$run/$1-full.png" -crop "900x120+$(( $2 > 20 ? $2 - 20 : 0 ))+$(( $3 > 20 ? $3 - 20 : 0 ))" +repage "$run/$1-indicator.png"
@@ -117,24 +126,24 @@ ours_before=$([ -e "$data/7952987A/6m" ] && echo yes || echo no)
 port=$((47700 + RANDOM % 200))
 said "1. the app hosts (port $port)"
 # The app's questions answered as a player would (host; not open to the
-# internet; test players let in; the story shared; the people near the
-# player told; the port; the password; a name); its input stays open until
-# this script has it leave.
+# internet; the story shared; the people near the player told; the port;
+# the password; a name); its input stays open until this script has it
+# leave.
 mkfifo "$run/answers1"
-"$run/6M/6M.sh" < "$run/answers1" > "$run/app1.log" 2>&1 &
+"$run/SixM/SixM.sh" < "$run/answers1" > "$run/app1.log" 2>&1 &
 app=$!
 pids+=($app)
 exec 7> "$run/answers1"
-printf 'h\nn\ny\ny\ny\n%s\ngametest-pw\nHostess\n' "$port" >&7
+printf 'h\nn\ny\ny\n%s\ngametest-pw\nHostess\n' "$port" >&7
 wait_for 40 "^attached: \|not attached\|could not" "$run/app1.log"
 check "the app found the game by its code" grep -q "found: " "$run/app1.log"
 check "its part went in and attached" grep -q "^attached: " "$run/app1.log"
 sed -n 's/^attached: /      attached: /p' "$run/app1.log" | tr -d '\r'
 check "every command of the game was found" bash -c "grep -q '^attached: \([0-9]*\) of \1 ' '$run/app1.log'"
 check "it can make people and vehicles there" grep -q "people: true, vehicles: true" "$run/app1.log"
-wait_for 15 "in_the_world=true" "$run/6M/6m-status.txt"
-check "the part in the game runs among its scripts" grep -q "in_the_world=true" "$run/6M/6m-status.txt"
-wait_for 15 "your story is" "$run/app1.log"
+wait_for 15 "in_the_world=true" "$run/SixM/sixm-status.txt"
+check "the part in the game runs among its scripts" grep -q "in_the_world=true" "$run/SixM/sixm-status.txt"
+wait_for 20 "your story is shared\|your story is not shared: the\|your story is not shared: there" "$run/app1.log"
 check "the game's saves were found and the story is shared" grep -q "your story is shared with those who join" "$run/app1.log"
 grep "your story is" "$run/app1.log" | tail -1 | tr -d '\r' | sed 's/^/      /'
 sleep 3
@@ -156,15 +165,15 @@ wait_for 10 "the host's world" "$run/player1.log"
 check "the host's clock and weather reached the test player" grep -q "the host's world: clock" "$run/player1.log"
 grep "the host's world" "$run/player1.log" | tail -1 | tr -d '\r' | sed 's/^/      /'
 weather=$(grep "the host's world" "$run/player1.log" | tail -1 | tr -d '\r' | sed -n 's/.*weather \([0-9a-f]*\) to \([0-9a-f]*\) at \([0-9.]*\).*/\1,\2,\3/p')
-wait_for 30 "is here\|did not make\|no such character" "$run/6M/6m.log"
-check "the game made a stand-in for the test player" grep -q "is here" "$run/6M/6m.log"
+wait_for 30 "is here\|did not make\|no such character" "$run/SixM/sixm.log"
+check "the game made a stand-in for the test player" grep -q "is here" "$run/SixM/sixm.log"
 wait_for 12 "the host's people" "$run/player1.log"
 check "the people near the game's player reached the test player" grep -q "the host's people: [0-9]* near the host" "$run/player1.log"
 grep "the host's people" "$run/player1.log" | tail -1 | tr -d '\r' | sed 's/^/      /'
 check "the game is still running while it tells its people" test -n "$(game_pid)"
 sleep 2
 shot 4-hosting-with-stand-in
-check "the indicator is shown over the game" grep -q "the indicator is shown over the game" "$run/6M/6m.log"
+check "the indicator is shown over the game" grep -q "the indicator is shown over the game" "$run/SixM/sixm.log"
 indicator 4-hosting-with-stand-in
 sleep 8
 shot 4b-hosting-a-little-later
@@ -175,7 +184,7 @@ wait "$app"
 check "the app left when told" grep -q "left the session" "$run/app1.log"
 kill "$tester" 2> /dev/null
 sleep 4
-check "the stand-in was taken out when the session ended" grep -q "is gone from here" "$run/6M/6m.log"
+check "the stand-in was taken out when the session ended" grep -q "is gone from here" "$run/SixM/sixm.log"
 check "the game is still running after hosting" test -n "$(game_pid)"
 
 said "2. the app joins (a server on port $((port + 1)) that tells the clock 03:00)"
@@ -187,7 +196,7 @@ far=$(echo "$first_place" | sed -n 's/at \[\([-0-9.]*\), \([-0-9.]*\), \([-0-9.]
 "$player" "127.0.0.1:$((port + 1))" --key gametest-pw2 --name Walker ${far:+--at "$far"} --circle 3 > "$run/player2.log" 2>&1 &
 pids+=($!)
 mkfifo "$run/answers2"
-"$run/6M/6M.sh" < "$run/answers2" > "$run/app2.log" 2>&1 &
+"$run/SixM/SixM.sh" < "$run/answers2" > "$run/app2.log" 2>&1 &
 app=$!
 pids+=($app)
 exec 8> "$run/answers2"
@@ -199,17 +208,16 @@ wait_for 30 "Walker" "$run/app2.log"
 check "the app saw its part is in already" grep -q "in this game already" "$run/app2.log"
 check "the server took the game in" grep -q "Guest joined" "$run/server2.log"
 check "the app shows who else is there" grep -q "Walker" "$run/app2.log"
-before=$(grep -c "is here" "$run/6M/6m.log")
-for _ in $(seq 50); do [ "$(grep -c "is here" "$run/6M/6m.log")" -gt "$before" ] && break; sleep 0.5; done
-check "the game made a stand-in for the walker" test "$(grep -c "is here" "$run/6M/6m.log")" -gt "$before"
-wait_for 20 "put beside the host" "$run/6M/6m.log"
-check "the game's player was put beside the one who was there first" grep -q "the player is put beside the host" "$run/6M/6m.log"
+# (The walker has no character of its own to be shown as: placed by --at, it
+# stands for a host only by where it is.)
+wait_for 20 "put beside the host" "$run/SixM/sixm.log"
+check "the game's player was put beside the one who was there first" grep -q "the player is put beside the host" "$run/SixM/sixm.log"
 sleep 16
 said "      the walker is $(place_of "$run/player2.log"); it sees the game's player: $(grep ' is at ' "$run/player2.log" | tail -1 | tr -d '\r')"
 shot 5a-put-beside-the-host
 check "the game is still running after the move" test -n "$(game_pid)"
-wait_for 10 "follow the host's" "$run/6M/6m.log"
-check "the game's clock was set to the one the session tells" grep -q "this game's clock and weather follow the host's" "$run/6M/6m.log"
+wait_for 10 "follow the host's" "$run/SixM/sixm.log"
+check "the game's clock was set to the one the session tells" grep -q "this game's clock and weather follow the host's" "$run/SixM/sixm.log"
 sleep 10
 shot 5-joined-at-three-at-night
 indicator 5-joined-at-three-at-night
@@ -220,11 +228,11 @@ wait "$app"
 check "the app left when told" grep -q "left the session" "$run/app2.log"
 sleep 3
 check "the game is still running at the end" test -n "$(game_pid)"
-check "the part in the game logged no error" bash -c "! grep -qi ' ERROR \|panic' '$run/6M/6m.log'"
+check "the part in the game logged no error" bash -c "! grep -qi ' ERROR \|panic' '$run/SixM/sixm.log'"
 check "the game recorded no crash" test "$(stat -c %s "$crashes" 2> /dev/null || echo 0)" = "$crashes_before"
 shot 6-at-the-end
 cp -f "$work/game.log" "$run/game-first.log" 2> /dev/null
-cp -f "$run/6M/6m.log" "$run/6m-first.log" 2> /dev/null
+cp -f "$run/SixM/sixm.log" "$run/sixm-first.log" 2> /dev/null
 
 # An older save of this PC's own, to stand for a host's story.
 older=$(ls -1t "$(dirname "$backup")"/victory-saves-7952987A-*.tar.gz 2> /dev/null | grep -vxF "$backup" | tail -1)
@@ -242,11 +250,11 @@ if [ "${STORY:-1}" != 0 ] && [ "${KEEP:-0}" != 1 ] && [ -n "$older" ] && [ -x "$
   check "the older save was put in place as a host's story" grep -q "in place: Older's story" "$run/story.log"
   if start_game story; then
     mkfifo "$run/answers3"
-    "$run/6M/6M.sh" < "$run/answers3" > "$run/app3.log" 2>&1 &
+    "$run/SixM/SixM.sh" < "$run/answers3" > "$run/app3.log" 2>&1 &
     app=$!
     pids+=($app)
     exec 7> "$run/answers3"
-    printf 'h\nn\ny\nn\nn\n%s\ngametest-pw\nHostess\n' $((port + 2)) >&7
+    printf 'h\nn\nn\nn\n%s\ngametest-pw\nHostess\n' $((port + 2)) >&7
     wait_for 40 "^attached: \|not attached\|could not" "$run/app3.log"
     check "the app says whose story is in place" grep -q "You are in Older's story" "$run/app3.log"
     "$player" "127.0.0.1:$((port + 2))" --key gametest-pw --name Tester > "$run/player3.log" 2>&1 &
@@ -270,11 +278,11 @@ if [ "${STORY:-1}" != 0 ] && [ "${KEEP:-0}" != 1 ] && [ -n "$older" ] && [ -x "$
   fi
   # The game closes: the launcher's watcher puts the own saves back by
   # itself (a game was run in the story), with nothing asked.
-  rm -f "$run/6M/6m-after-result.txt"
+  rm -f "$run/SixM/sixm-after-result.txt"
   end_game || { said "FAIL  the game did not end"; failed=1; }
-  for _ in $(seq 40); do [ -f "$run/6M/6m-after-result.txt" ] && break; sleep 0.5; done
-  sed 's/^/      /' "$run/6M/6m-after-result.txt" 2> /dev/null
-  check "the own saves came back by themselves when the game closed" grep -q "Your own saves are back" "$run/6M/6m-after-result.txt"
+  for _ in $(seq 40); do [ -f "$run/SixM/sixm-after-result.txt" ] && break; sleep 0.5; done
+  sed 's/^/      /' "$run/SixM/sixm-after-result.txt" 2> /dev/null
+  check "the own saves came back by themselves when the game closed" grep -q "Your own saves are back" "$run/SixM/sixm-after-result.txt"
   if [ -n "$("$story" status "$provider" | grep "in place: .*'s story")" ]; then
     said "      (put back by hand, since it was not done by itself)"
     "$story" back "$provider"

@@ -577,8 +577,21 @@ pub fn mark_played(provider: &Path) -> io::Result<()> {
 /// The app's small files, beside it: the answers it keeps (among them where
 /// the game's saves are), and what it asks to be done to the saves once the
 /// game has closed.
-const ANSWERS_FILE: &str = "6m.txt";
-const AFTER_FILE: &str = "6m-after.txt";
+const ANSWERS_FILE: &str = "sixm.txt";
+const AFTER_FILE: &str = "sixm-after.txt";
+/// The answers' file as it was named while the project was called 6M.
+const ANSWERS_FILE_BEFORE: &str = "6m.txt";
+
+/// The answers a version from before the project's new name kept in the
+/// app's folder become this version's, if it has none yet: so that what it
+/// knows (among it where the game's saves are, which is what brings a
+/// player's own saves back) is not lost with the name.
+pub fn carry_over(app: &Path) {
+    let (before, now) = (app.join(ANSWERS_FILE_BEFORE), app.join(ANSWERS_FILE));
+    if !now.exists() && before.is_file() {
+        let _ = fs::rename(before, now);
+    }
+}
 
 /// A folder as the app wrote it, as this system names it. Inside Wine the
 /// app writes Windows paths: `Z:\home\x` is `/home/x` to Linux; a path of
@@ -637,7 +650,7 @@ impl After {
     pub fn line(&self) -> String {
         match self {
             After::Placed(record) => format!(
-                "{0}'s story is in place (your own saves are set aside, safe). Start your game and press Continue: you are in {0}'s story. Then start 6M again and join {0}. When you close the game after that, your own saves come back by themselves.",
+                "{0}'s story is in place (your own saves are set aside, safe). Start your game and press Continue: you are in {0}'s story. Then start SixM again and join {0}. When you close the game after that, your own saves come back by themselves.",
                 record.name
             ),
             After::Back(record) => format!(
@@ -645,7 +658,7 @@ impl After {
                 record.name
             ),
             After::Waiting(record) => format!(
-                "{0}'s story is in place and waiting: start your game and press Continue, then start 6M again and join {0}.",
+                "{0}'s story is in place and waiting: start your game and press Continue, then start SixM again and join {0}.",
                 record.name
             ),
             After::Nothing => String::new(),
@@ -659,6 +672,7 @@ impl After {
 /// `app` is the app's folder (its files say what was asked and where the
 /// saves are). Only while the game is closed.
 pub fn after_game(app: &Path) -> io::Result<After> {
+    carry_over(app);
     let asked = fs::read_to_string(app.join(AFTER_FILE)).unwrap_or_default();
     if let Some(saves) = line_value(&asked, "place") {
         let provider = native_path(saves).ok_or_else(|| bad("the saves folder has no name on this system"))?;
@@ -850,6 +864,19 @@ mod tests {
     }
 
     #[test]
+    fn answers_kept_under_the_earlier_name_stay_known() {
+        let app = scratch("carry-app");
+        fs::write(app.join("6m.txt"), "mode=j\nname=Ann\n").expect("answers");
+        carry_over(&app);
+        assert_eq!(fs::read_to_string(app.join("sixm.txt")).expect("carried"), "mode=j\nname=Ann\n");
+        assert!(!app.join("6m.txt").exists());
+        // Answers this version has already are not written over.
+        fs::write(app.join("6m.txt"), "mode=h\n").expect("old");
+        carry_over(&app);
+        assert_eq!(fs::read_to_string(app.join("sixm.txt")).expect("kept"), "mode=j\nname=Ann\n");
+    }
+
+    #[test]
     fn once_the_game_is_closed_the_saves_change_by_themselves() {
         let (host_root, root, app) = (scratch("auto-host"), scratch("auto-guest"), scratch("auto-app"));
         let host = title(&host_root, &[("SARC0015~f3ad", 662, "the host's story")]);
@@ -858,7 +885,7 @@ mod tests {
         let saves = provider.to_string_lossy().into_owned();
         // Nothing asked, nothing known: nothing done.
         assert_eq!(after_game(&app).expect("looked"), After::Nothing);
-        fs::write(app.join("6m.txt"), format!("mode=j\nsaves={saves}\n")).expect("answers");
+        fs::write(app.join("sixm.txt"), format!("mode=j\nsaves={saves}\n")).expect("answers");
         assert_eq!(after_game(&app).expect("looked"), After::Nothing);
         // The player asked for the host's story; the game closes.
         keep_ready(&provider, "Ann", &Story::pack(&host).expect("read").expect("a story")).expect("kept");

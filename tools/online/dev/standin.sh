@@ -28,8 +28,12 @@
 # What it cannot show is the game itself: the people and vehicles the game
 # side makes there are the same code as in the layer's built-in version.
 #
-# Usage: standin.sh [folder with 6M.exe and sixm_hook.dll]
+# Usage: standin.sh [folder with SixM.exe and sixm_hook.dll]
 #        (default: this tree's build, target/x86_64-pc-windows-msvc/release)
+#        STANDIN_MONITOR=2560x1440 STANDIN_WINDOW="2560 1440" STANDIN_PICTURE=<a .bmp>
+#        gives the stand-in a window of that size without a frame, showing
+#        that picture (one of the real game, to see the indicator as it is
+#        there), on an off-screen desktop of that size.
 # The game's own Wine prefix is not used and no running game is touched.
 set -u
 tree=$(cd "$(dirname "$(readlink -f "$0")")/../../.." && pwd)
@@ -38,12 +42,14 @@ work=${WORK:-$HOME/.cache/xmem-online-dev}/standin
 built=$tree/target/x86_64-pc-windows-msvc/release
 host=$tree/target/host/release
 mkdir -p "$work"
-rm -rf "$work/6M" "$work"/*.log
-mkdir -p "$work/6M"
+rm -rf "$work/SixM" "$work"/*.log
+mkdir -p "$work/SixM"
+# Test players are let in by a switch in the app's kept answers.
+echo "test=y" > "$work/SixM/sixm.txt"
 if [ -n "${1:-}" ]; then
-  cp -f "$1/6M.exe" "$1/sixm_hook.dll" "$work/6M/" || exit 1
+  cp -f "$1/SixM.exe" "$1/sixm_hook.dll" "$work/SixM/" || exit 1
 else
-  cp -f "$built/sixm.exe" "$work/6M/6M.exe" && cp -f "$built/sixm_hook.dll" "$work/6M/" || {
+  cp -f "$built/sixm.exe" "$work/SixM/SixM.exe" && cp -f "$built/sixm_hook.dll" "$work/SixM/" || {
     echo "build the app first: PKG=sixm ./build.sh build"; exit 1; }
 fi
 player=${PLAYER:-$host/examples/shadow}
@@ -98,7 +104,7 @@ if [ "${SHOW:-1}" != 0 ] && command -v gnome-shell > /dev/null && command -v gdb
   # earlier desktop left behind, so the names alone do not tell).
   touch "$work/x-before"
   sleep 0.1
-  setsid dbus-run-session -- sh -c 'echo "$DBUS_SESSION_BUS_ADDRESS" > "$1/bus"; exec gnome-shell --headless --unsafe-mode --virtual-monitor 1920x1080 --wayland-display wl-6m-standin' sh "$work" \
+  setsid dbus-run-session -- sh -c 'echo "$DBUS_SESSION_BUS_ADDRESS" > "$1/bus"; exec gnome-shell --headless --unsafe-mode --virtual-monitor "$2" --wayland-display wl-6m-standin' sh "$work" "${STANDIN_MONITOR:-1920x1080}" \
     > "$work/shell.log" 2>&1 &
   echo $! > "$work/shell.pid"
   new=
@@ -137,7 +143,7 @@ rm -rf "$work/guest-own"; cp -a "$guest_saves" "$work/guest-own"
 
 echo "the stand-in game (its own Wine prefix: $work/prefix)"
 title="Z:${work//\//\\}\\standin-title.dll"
-VICTORY_DATA_DIR=$(windows "$work/host-data") in_wine "$work/standin.exe" "$title" 400 ${shown[0]:+window} > "$work/game.log" 2>&1 &
+VICTORY_DATA_DIR=$(windows "$work/host-data") in_wine "$work/standin.exe" "$title" 400 ${shown[0]:+window ${STANDIN_WINDOW:-} ${STANDIN_PICTURE:+"$(windows "$STANDIN_PICTURE")"}} > "$work/game.log" 2>&1 &
 pids+=($!)
 wait_for 90 "stand-in game: process" "$work/game.log" || { echo "  FAIL  it did not start: $work/game.log"; cat "$work/game.log"; exit 1; }
 wait_for 10 " 2 s:" "$work/game.log"
@@ -145,19 +151,19 @@ check "it runs, its commands as the title has them" grep -q "0 wrong, the comman
 
 echo "1. the app hosts"
 # The app's questions answered as a player would: host; not open to the
-# internet; test players let in; the story not shared and the people not
-# shown (those are part 3); the port; the password; a name.
+# internet; the story not shared and the people not shown (those are part
+# 3); the port; the password; a name.
 mkfifo "$work/answers1" 2> /dev/null
-( printf 'h\nn\ny\nn\nn\n%s\nstandin-pw\nHostess\n' "$port"; sleep 30; printf '\n' ) > "$work/answers1" &
+( printf 'h\nn\nn\nn\n%s\nstandin-pw\nHostess\n' "$port"; sleep 30; printf '\n' ) > "$work/answers1" &
 pids+=($!)
-in_wine "$work/6M/6M.exe" < "$work/answers1" > "$work/app1.log" 2>&1 &
+in_wine "$work/SixM/SixM.exe" < "$work/answers1" > "$work/app1.log" 2>&1 &
 app=$!
 pids+=($app)
 wait_for 40 "attached:" "$work/app1.log"
 check "the app found the stand-in by its code" grep -q "found: standin.exe" "$work/app1.log"
 check "its part went in and attached" grep -q "^attached: " "$work/app1.log"
-wait_for 10 "in_the_world=true" "$work/6M/6m-status.txt"
-check "the part in the game runs among its scripts" grep -q "in_the_world=true" "$work/6M/6m-status.txt"
+wait_for 10 "in_the_world=true" "$work/SixM/sixm-status.txt"
+check "the part in the game runs among its scripts" grep -q "in_the_world=true" "$work/SixM/sixm-status.txt"
 wait_for 5 "the commands begin e9 and e9" "$work/game.log"
 check "both commands are ridden on" grep -q "the commands begin e9 and e9" "$work/game.log"
 "$player" "127.0.0.1:$port" --key standin-pw --name Tester --at 0,0,0 --circle 3 > "$work/player1.log" 2>&1 &
@@ -168,8 +174,8 @@ check "the app says it hosts" grep -qi "hosting" "$work/app1.log"
 check "a test player got into the app's session" grep -qi "joined" "$work/player1.log"
 check "the app shows the test player" grep -q "Tester" "$work/app1.log"
 if [ "${#shown[@]}" -gt 0 ]; then
-  wait_for 10 "the indicator is shown over the game" "$work/6M/6m.log"
-  check "the indicator is shown over the stand-in's window" grep -q "the indicator is shown over the game" "$work/6M/6m.log"
+  wait_for 10 "the indicator is shown over the game" "$work/SixM/sixm.log"
+  check "the indicator is shown over the stand-in's window" grep -q "the indicator is shown over the game" "$work/SixM/sixm.log"
   sleep 1
   picture indicator-1-hosting && echo "        picture: $work/indicator-1-hosting.png"
 fi
@@ -191,7 +197,7 @@ pids+=($!)
 mkfifo "$work/answers2" 2> /dev/null
 ( printf 'j\n127.0.0.1\nn\nn\n%s\nstandin-pw2\nGuest\n' $((port + 1)); sleep 20; printf '\n' ) > "$work/answers2" &
 pids+=($!)
-in_wine "$work/6M/6M.exe" < "$work/answers2" > "$work/app2.log" 2>&1 &
+in_wine "$work/SixM/SixM.exe" < "$work/answers2" > "$work/app2.log" 2>&1 &
 app=$!
 pids+=($app)
 wait_for 30 "Walker" "$work/app2.log"
@@ -215,20 +221,20 @@ guest_game=$!
 pids+=($guest_game)
 wait_for 30 "stand-in game: process" "$work/game-guest.log"
 second=$(sed -n 's/^stand-in game: process \([0-9]*\).*/\1/p' "$work/game-guest.log" | tr -d '\r' | head -1)
-rm -rf "$work/6M-guest"; mkdir -p "$work/6M-guest"
-cp -f "$work/6M/6M.exe" "$work/6M/sixm_hook.dll" "$work/6M-guest/"
+rm -rf "$work/SixM-guest"; mkdir -p "$work/SixM-guest"
+cp -f "$work/SixM/SixM.exe" "$work/SixM/sixm_hook.dll" "$work/SixM-guest/"
 # The host: hosts again, this time sharing the story.
 mkfifo "$work/answers3" 2> /dev/null
-in_wine "$work/6M/6M.exe" --into "$first" < "$work/answers3" > "$work/app3.log" 2>&1 &
+in_wine "$work/SixM/SixM.exe" --into "$first" < "$work/answers3" > "$work/app3.log" 2>&1 &
 host_app=$!
 pids+=($host_app)
 exec 5> "$work/answers3"
-printf 'h\nn\ny\ny\ny\n%s\nstory-pw\nHostess\n' $((port + 2)) >&5
+printf 'h\nn\ny\ny\n%s\nstory-pw\nHostess\n' $((port + 2)) >&5
 wait_for 30 "your story is shared" "$work/app3.log"
 check "the host's story is shared (packed from its saves)" grep -q "your story is shared with those who join" "$work/app3.log"
 # The guest: joins, asking to play in the host's story.
 mkfifo "$work/answers4" 2> /dev/null
-in_wine "$work/6M-guest/6M.exe" --into "$second" < "$work/answers4" > "$work/app4.log" 2>&1 &
+in_wine "$work/SixM-guest/SixM.exe" --into "$second" < "$work/answers4" > "$work/app4.log" 2>&1 &
 guest_app=$!
 pids+=($guest_app)
 exec 6> "$work/answers4"
@@ -263,7 +269,7 @@ mkdir -p "$guest_saves/$auto/v663" && echo "played on in the host's story" > "$g
 # The guest joins the host again, in the host's story now; then the guest's
 # game is closed: their own saves come back by themselves.
 mkfifo "$work/answers5" 2> /dev/null
-in_wine "$work/6M-guest/6M.exe" --into "$third" < "$work/answers5" > "$work/app5.log" 2>&1 &
+in_wine "$work/SixM-guest/SixM.exe" --into "$third" < "$work/answers5" > "$work/app5.log" 2>&1 &
 guest_app=$!
 pids+=($guest_app)
 exec 6> "$work/answers5"
@@ -290,7 +296,7 @@ last=$(grep " s: " "$work/game.log" | tail -1)
 echo "  $last"
 check "still running, both commands ridden on" bash -c "echo '$last' | grep -q 'begin e9 and e9'"
 check "no call ever answered wrong" bash -c "! grep ' s: ' '$work/game.log' | grep -qv ' 0 wrong'"
-check "the part in the game logged no error" bash -c "! grep -qi 'error\|panic' '$work/6M/6m.log'"
+check "the part in the game logged no error" bash -c "! grep -qi 'error\|panic' '$work/SixM/sixm.log'"
 echo
 if [ "$failed" = 0 ]; then echo "PASSED"; else echo "FAILED: the files are in $work"; fi
 exit "$failed"

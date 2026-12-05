@@ -1,4 +1,4 @@
-# The Beginning of 6M (xmem online)
+# SixM (xmem online)
 
 Story mode shared between friends, on the VIctory xmem layer. "xmem online"
 is the name the part inside the layer goes by.
@@ -29,7 +29,7 @@ without any of it.
    | Fighting between players | 1 (as it comes): players can hurt and kill each other; 0: not in your game, and not you |
    | Start beside the host | 1 (as it comes): joining, you are put about 5 m beside the host once; 0: you stay where you are |
    | Host's clock and weather | 1 (as it comes): everyone's game is kept at the host's time of day and weather; 0: each keeps its own |
-   | Indicator | 1 (as it comes): a small sign at the top left corner of the game while a session is asked for; 0: none |
+   | Indicator | 1 (as it comes): a small tag under the clock of the game's map while a session is asked for; 0: none |
    | Player name | what the others see |
    | Session password | the same word for everyone; only those who have it get in |
 
@@ -194,8 +194,8 @@ nothing of it has been run on Windows.** It changes the running game's code
 to attach, so save first.
 
 1. Start your game and load into the world.
-2. Start the app: on Windows `6M.exe`, on Linux `6M.sh` (which runs
-   `6M.exe` inside the running game's own Wine). `sixm_hook.dll` must be
+2. Start the app: on Windows `SixM.exe`, on Linux `SixM.sh` (which runs
+   `SixM.exe` inside the running game's own Wine). `sixm_hook.dll` must be
    beside it: it is the part that goes into the game.
 3. It looks for the game among the running programs (by its code, not its
    name; `--into <name or process number>` names it if it is not found),
@@ -206,24 +206,27 @@ to attach, so save first.
 Every player runs it, the host too. Do not use it on a game started with
 the built-in version: one of the two is enough, and the second is refused.
 
-While its part is in the game, the indicator says so at the top left
-corner of the game's window: "6M · on, no session" (grey dot), "6M ·
-joining…" (amber), "6M · hosting · 2 players" or "6M · in session · 3
-players" (green), what is wrong (red), and for a few seconds who joined
-or left. It is a small window of its own laid over the game's: it takes no
-clicks and no keys, follows the game's window, and is shown only while the
-game is the window in front. To have none, write `indicator=n` into
-`6m.txt` beside the app before starting it.
+While its part is in the game, the indicator says so under the clock of
+the game's map, at the left foot of the picture: a small tag with a dot
+and the name. "SixM" with a grey dot: there, no session. "SixM · …" with an
+amber dot: on the way into one. "SixM · 2" with a green dot: in a session
+of two players (a host's game and a joined one alike). "SixM · !" with a
+red dot: something is wrong; the app's window says what. For a few seconds
+after someone joined or left it says that instead: "+Ann", "−Bo". It is a
+small window of its own laid over the game's: it takes no clicks and no
+keys, follows the game's window, and is shown only while the game is the
+window in front. To have none, write `indicator=n` into
+`sixm.txt` beside the app before starting it.
 
 Without a game, `tools/online/dev/standin.sh` tries the app from end to
 end on a stand-in for a running one, in a Wine prefix of its own: finding
 it, attaching while its threads run through the commands that change,
 hosting with a test player joining, and joining a server.
 
-Beside the app, in its own folder: `6m.log` (what the part in the game
-found and did), `6m-status.txt` and `6m-session.txt` (how the app and the
-part in the game talk), `6m.txt` (the last answers, without the password),
-and `6m-tune.txt` if you make one (see "Tuning how the stand-ins move").
+Beside the app, in its own folder: `sixm.log` (what the part in the game
+found and did), `sixm-status.txt` and `sixm-session.txt` (how the app and the
+part in the game talk), `sixm.txt` (the last answers, without the password),
+and `sixm-tune.txt` if you make one (see "Tuning how the stand-ins move").
 
 ## Other systems
 
@@ -265,7 +268,9 @@ With the app, a host can hand their story to those who join.
   down in between, it happens the next time the app is started.) To be in
   the host's story again another day, take it again with `s`.
 
-What happens to the saves, all beside the game's saves folder, in `6m/`:
+What happens to the saves, all beside the game's saves folder, in `6m/`
+(the folder keeps the name it had while the project was called 6M, so that
+saves set aside by an earlier version are found where they are):
 the player's own are copied to `6m/backups/<when>/` (the newest ten are
 kept) and then moved, whole, to `6m/own/`; what was played of a host's
 story goes to `6m/stories/<host>-<when>/` when the player leaves it.
@@ -276,18 +281,21 @@ story costs one restart of the game, and why the player's own saves return
 at the closing of the game and not at the moment the session ends. A small
 watcher does both by itself once the game has closed: on Windows a copy of
 the app without a window, on Linux the launcher outside Wine (it runs
-`6M-saves after`).
+`SixM-saves after`).
 
 If the app says the game's saves were not found, the layer keeps them
 somewhere unusual: write `saves_folder=<the folder the save containers are
-in>` into `6m.txt`.
+in>` into `sixm.txt`.
 
 Without the app and without a game running, the `story` program does the
 same moves by hand (`cargo run -p victory-online --example story`): `story
 where <the layer's data folder>`, `status`, `place`, `back`.
 
-This is the first step of bringing the worlds together. It has been tried
-on stand-in games, not yet in a real one. After it, each game still runs
+This is the first step of bringing the worlds together. In the real game
+(one PC: an older save of its own stood for a host's) the game's Continue
+took the story put in place, and the player's own saves came back by
+themselves when that game was closed. Between two players' PCs it has not
+been tried yet. After it, each game still runs
 its own world from that save on: what one player does in a mission does
 not yet happen in the other's.
 
@@ -307,19 +315,28 @@ who join:
   within 150 m of its own player, each as another player's stand-in is
   shown.
 
-What it is not yet: the people shown cannot be hurt and do not react;
-parked and empty vehicles are not told; a joined player far from the host
-has an empty city around them; people a mission makes are told like any
-others, but nothing of what they are doing beyond walking, running and
-driving. Off until switched on, because it is new, heavy (some tens of
-stand-ins), and not yet tried in a real game.
+- the host's empty vehicles (nobody at the wheel) near the host are told
+  too, up to 12, and a joined game makes each and keeps it where the
+  host's stands; one the joined player gets into is theirs to drive;
+- the people shown can be hurt: what a joined player does to one of them
+  (shoots, hits, runs over) is sent to the host's game, which takes it
+  off the health of the one themselves, as done by that player's stand-in
+  there, so that they know whom to run from or answer; how they then
+  move, fall and die is the host's game's, told back like the rest.
+
+What it is not yet: a joined player far from the host has an empty city
+around them; people a mission makes are told like any others, but nothing
+of what they are doing beyond walking, running, driving and dying. Off
+until switched on, because it is new and heavy (some tens of stand-ins).
+The host's side (telling the people) has been seen in the real game; the
+showing in a joined game needs two full games and has not.
 
 ## The others on the map
 
 Each of the other players has a blip on the game's map and radar, kept
 where they are (on foot or in a vehicle), whether or not they are near
 enough to be seen. `VICTORY_ONLINE_MAP=0` (the menu's "Players on the map"
-row; `map=n` in the app's `6m.txt`) takes them away.
+row; `map=n` in the app's `sixm.txt`) takes them away.
 
 How it is done, for whoever works on it: the title makes blips for the
 script that asks, keeps them with that script and takes them away when it
@@ -329,8 +346,9 @@ one; if that script ends, another is picked and the blips are made again.
 Which blip styles this build has is found by trying a list of names
 (`BLIP_STYLE_FRIENDLY` first; a style it has not makes no blip); the last
 on the list, `BLIP_STYLE_DEBUG_PINK`, is one the title's own code uses.
-The log (`6m.log`) says which style was taken. Not yet tried in a real
-game.
+The log (`sixm.log`) says which style was taken. In the real game the first
+of the list was taken (`BLIP_STYLE_FRIENDLY`) and a blip made; how it
+looks on the radar has not been looked at yet.
 
 ## Fighting between players
 
@@ -346,9 +364,9 @@ the stand-in is made anew.
 Not there yet: the other player's aiming and shooting are not shown (you
 are hurt without seeing the shots), nor their weapon in hand.
 `VICTORY_ONLINE_FIGHT=0` (the menu's "Fighting between players" row;
-`fight=n` in the app's `6m.txt`) turns it off for a player: stand-ins in
+`fight=n` in the app's `sixm.txt`) turns it off for a player: stand-ins in
 their game cannot be hurt, and nothing done in the others' games hurts
-them. Not yet tried in a real game.
+them. Not yet tried between two real games (it needs two).
 
 ## Starting beside the host
 
@@ -357,8 +375,9 @@ of the session: not if they are within 30 m already, and not while in a
 vehicle (it waits up to a minute and a half for them to be on foot, then
 leaves them be). Moved far, they are held still for a moment until the
 ground there is loaded, then set on it. `VICTORY_ONLINE_BESIDE=0` (the
-menu's "Start beside the host" row; `beside=n` in the app's `6m.txt`) turns
-it off. Not yet tried in a real game.
+menu's "Start beside the host" row; `beside=n` in the app's `sixm.txt`) turns
+it off. Seen in the real game (a player moved 150 m to the side of the
+one who was there first, set on the ground there).
 
 ## The host's clock and weather
 
@@ -369,29 +388,50 @@ between), the weather whenever it differs, held there so that the joined
 game's own weather does not wander. A game that leaves the session has its
 weather given back. Only the game on the host's own PC is believed about
 the world. `VICTORY_ONLINE_CLOCK=0` (the menu's row; `clock=n` in the app's
-`6m.txt`) turns it off for that player.
+`sixm.txt`) turns it off for that player.
 
 For trying it alone, a server that is not in a game can tell a world of its
 own: `xmem-online-server --clock 03:00 [--weather <type>[,<next>,<mix>]]`
 (weather types by their hashes in hex, as the test player prints a host's:
 "the host's world: clock 14:32, weather ... to ... at 0.25").
 
-Not yet tried in a real game.
+Seen in the real game both ways: a host's game told its clock and
+weather, and a joined game was set to a told clock (night at 03:00).
 
 ## The indicator
 
-So that a player in the game can tell that it is on: a small sign at the
-top left corner of the game's window, there while a session is asked for
-(with the app: from the moment its part is in the game). It says where the
-session stands, with a dot for how it goes (green in a session, amber on
-the way in, red when something is wrong) and, for a few seconds, who
-joined or left. The menu's **Indicator** row (`VICTORY_ONLINE_INDICATOR`)
+So that a player in the game can tell that it is on: a small tag right
+under the clock of the game's own map (the map is at the left foot of the
+picture, its clock in its right top corner), there while a session is
+asked for (with the app: from the moment its part is in the game). It is
+kept as short as the clock: a dot for how it goes (green in a session,
+amber on the way in, red when something is wrong, grey with no session),
+the name, and how many players are in the session ("SixM · 2"; "SixM · …"
+on the way in, "SixM · !" when something is wrong, which the app's window
+or the menu then says in full). For a few seconds after someone joined or
+left it says that instead ("+Ann", "−Bo", a number in place of the name
+for several). The menu's **Indicator** row (`VICTORY_ONLINE_INDICATOR`)
 turns it off and on without touching the session.
 
+It is made to read as a small part of the game's own interface: under the
+clock and ending where the clock ends, on the same see-through grey ground
+with rounded ends, in the same plain white letters with a thin dark line
+round them, a little smaller than the clock (26 high with letters of 17 on
+a picture 1440 high, where the clock is 31 with letters of 21). The
+clock's place, size and colours were measured on a picture of the game
+(2560 by 1440) and are kept in proportion on a picture of another size.
+The game shows its map and clock only at times (the pad's down button
+brings them up); the tag stays in its place with or without them, clear of
+the game's bars at the top left and of its money at the top right.
+
 It is drawn by a window of its own over the game's, the same way on every
-layer; the game does not draw it. It never becomes the active window and
-the mouse passes through it. A game in exclusive full screen on Windows
-would hide it.
+layer; the game does not draw it. Its picture says for every pixel how
+much of the game shows through, and its letters are drawn larger and
+shrunk, which is what makes its round ends and its letters smooth at every
+size. It never becomes the active window and the mouse passes through it.
+A game in exclusive full screen on Windows would hide it, and a game whose
+picture is shown with black bars at the sides has it a little off the
+clock.
 
 ## How the others are placed in time
 

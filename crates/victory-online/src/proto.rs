@@ -250,6 +250,19 @@ pub enum Message {
     /// that player, `other` is who dealt it. `seq` numbers the hits of the
     /// one who dealt them: a hit is sent a few times and counted once.
     Hit { other: u8, seq: u32, amount: u16 },
+    /// A hit on one of the host's people, seen by a joined player's game
+    /// on its stand-in for them: for the host's game, which does it to the
+    /// one themselves. `number` is theirs among the host's people, `check`
+    /// tells that it is still the same one (their model, in short). From
+    /// the game that saw it `other` is nothing; passed on to the host it is
+    /// who dealt it. Numbered and sent as a hit on a player is.
+    CrowdHit {
+        other: u8,
+        number: u16,
+        check: u32,
+        seq: u32,
+        amount: u16,
+    },
     /// A player asks what story the host shares.
     StoryAsk,
     /// The story the host shares: its id and size in bytes (0: none).
@@ -277,6 +290,7 @@ const CHALLENGE: u8 = 10;
 const WORLD: u8 = 15;
 const HIT: u8 = 16;
 const CROWD: u8 = 17;
+const CROWD_HIT: u8 = 18;
 /// How many of the host's people one message tells of.
 pub const CROWD_AT_ONCE: usize = 10;
 const STORY_ASK: u8 = 11;
@@ -501,6 +515,20 @@ impl Message {
                 w.u16(*amount);
                 HIT
             }
+            Message::CrowdHit {
+                other,
+                number,
+                check,
+                seq,
+                amount,
+            } => {
+                w.u8(*other);
+                w.u16(*number);
+                w.u32(*check);
+                w.u32(*seq);
+                w.u16(*amount);
+                CROWD_HIT
+            }
             Message::StoryAsk => STORY_ASK,
             Message::StoryIs { id, size } => {
                 w.0.extend(id);
@@ -618,6 +646,13 @@ impl Message {
                 seq: r.u32()?,
                 amount: r.u16()?,
             },
+            CROWD_HIT => Message::CrowdHit {
+                other: r.u8()?,
+                number: r.u16()?,
+                check: r.u32()?,
+                seq: r.u32()?,
+                amount: r.u16()?,
+            },
             STORY_ASK => Message::StoryAsk,
             STORY_IS => Message::StoryIs {
                 id: r.take()?,
@@ -664,6 +699,13 @@ mod tests {
         };
         round(Message::World(world));
         round(Message::Hit { other: 3, seq: 0xfff0_0001, amount: 34 });
+        round(Message::CrowdHit {
+            other: 2,
+            number: 311,
+            check: 0x3f95_9856,
+            seq: 77,
+            amount: 120,
+        });
         // The host's people: as many as one message takes, each as a
         // player's state is; with them all in vehicles it still fits.
         let people: Vec<(u16, PlayerState)> = (0..CROWD_AT_ONCE as u16).map(|n| (n * 7, driving())).collect();

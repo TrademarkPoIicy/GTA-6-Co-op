@@ -429,3 +429,25 @@ fn a_reading_keeps_its_own_time_and_is_one_reading_however_often_told() {
     assert_eq!(seen[0].state.position, [10.5, 20.0, 5.0]);
     assert_eq!(seen[0].state.time, 5033);
 }
+
+/// A hit a joined player's game deals to one of the host's people reaches
+/// the host's game, once, naming who dealt it.
+#[test]
+fn a_hit_on_one_of_the_hosts_people_reaches_the_host() {
+    let (mut server, addr) = server("pw", 16);
+    let mut host = Client::connect(&addr, "Host", "pw").expect("host");
+    let mut guest = Client::connect(&addr, "Guest", "pw").expect("guest");
+    let mut now = 1000.0;
+    assert!(run(&mut server, &mut [&mut host, &mut guest], &mut now, |c| c
+        .iter()
+        .all(|c| c.phase == Phase::Joined)));
+    let guest_id = guest.id.expect("in");
+    guest.crowd_hit(311, 0x3f95_9856, 120);
+    let mut taken = Vec::new();
+    for _ in 0..3 {
+        run(&mut server, &mut [&mut host, &mut guest], &mut now, |_| false);
+        taken.extend(host.take_crowd_damage());
+    }
+    assert_eq!(taken, [(guest_id, 311, 0x3f95_9856, 120)]);
+    assert!(guest.take_crowd_damage().is_empty());
+}
