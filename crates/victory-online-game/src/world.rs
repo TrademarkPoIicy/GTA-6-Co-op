@@ -54,8 +54,9 @@ const ANY_HEADING: f32 = 40_000.0;
 const TURN: f32 = 0.2;
 
 /// How the stand-ins are moved. Each of these can be changed while the game
-/// runs: `name=value` lines in the file `online-tune.txt` of the layer's
-/// state folder (the xmem checkout's `local/`), read again when it changes.
+/// runs: `name=value` lines in the file named with [`set_tune_file`] (the
+/// layer: `online-tune.txt` in the xmem checkout's `local/`; the app: beside
+/// it), read again when it changes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Tune {
     /// A moving player's stand-in is sent to a point this many seconds of
@@ -763,13 +764,22 @@ static WORLD: Mutex<World> = Mutex::new(World {
     tune_stamp: None,
 });
 
+/// Where the tuning file is, if whoever embeds this named one.
+static TUNE_FILE: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+
+/// Names the file whose `name=value` lines change how the stand-ins are
+/// moved while the game runs (see [`Tune`]).
+pub fn set_tune_file(file: std::path::PathBuf) {
+    *TUNE_FILE.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
+}
+
 /// Reads the tuning file again if it changed (looked at once a second).
 fn retune(world: &mut World, now: f64) {
     if now - world.tune_looked_ms < 1000.0 {
         return;
     }
     world.tune_looked_ms = now;
-    let Some(file) = victory_core::menu::state_dir().map(|d| d.join("online-tune.txt")) else {
+    let Some(file) = TUNE_FILE.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
         return;
     };
     let stamp = std::fs::metadata(&file).and_then(|m| m.modified()).ok();

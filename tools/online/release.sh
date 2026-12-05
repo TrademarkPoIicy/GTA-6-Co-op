@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds the four files of a release into a folder: the test player and the
-# session server, for Linux and for Windows. Built without debug info and
+# Builds the files of a release into a folder: the app (6M-windows.zip,
+# 6M-linux.tar.gz), and the test player and the session server, for Linux
+# and for Windows. Built without debug info and
 # with the builder's own folders renamed in them, so that nothing of the
 # machine they were built on (user name, paths) is in the files.
 #
@@ -29,12 +30,24 @@ export CFLAGS_x86_64_pc_windows_msvc="--target=x86_64-pc-windows-msvc -Wno-unuse
 export CXXFLAGS_x86_64_pc_windows_msvc="$CFLAGS_x86_64_pc_windows_msvc"
 CARGO_BUILD_TARGET=x86_64-pc-windows-msvc CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link \
   CARGO_ENCODED_RUSTFLAGS="-Clink-arg=/winsysroot:$link${sep}$remap" CARGO_TARGET_DIR="$tree/target/release-win" \
-  cargo build --release --locked -p victory-online --bins --examples
+  cargo build --release --locked -p victory-online -p sixm --bins --examples --lib
 cp -f target/release-host/release/xmem-online-server "$out/6M-server-linux"
 cp -f target/release-host/release/examples/shadow "$out/6M-test-player-linux"
 cp -f target/release-win/x86_64-pc-windows-msvc/release/xmem-online-server.exe "$out/6M-server-windows.exe"
 cp -f target/release-win/x86_64-pc-windows-msvc/release/examples/shadow.exe "$out/6M-test-player-windows.exe"
-( cd "$out" && sha256sum 6M-server-linux 6M-test-player-linux 6M-server-windows.exe 6M-test-player-windows.exe > SHA256SUMS.txt )
+# The app: the program and the part it puts into the game, for Windows as
+# they are (a zip), and for Linux with the script that runs them in the
+# game's Wine (a tar).
+app=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/6m-app.XXXXXX")
+mkdir -p "$app/6M"
+cp -f target/release-win/x86_64-pc-windows-msvc/release/sixm.exe "$app/6M/6M.exe"
+cp -f target/release-win/x86_64-pc-windows-msvc/release/sixm_hook.dll "$app/6M/sixm_hook.dll"
+rm -f "$out/6M-windows.zip" "$out/6M-linux.tar.gz"
+( cd "$app" && zip -q -r "$out/6M-windows.zip" 6M )
+cp -f tools/online/6M.sh "$app/6M/6M.sh"
+tar -czf "$out/6M-linux.tar.gz" -C "$app" 6M
+rm -rf "$app"
+( cd "$out" && sha256sum 6M-windows.zip 6M-linux.tar.gz 6M-server-linux 6M-test-player-linux 6M-server-windows.exe 6M-test-player-windows.exe > SHA256SUMS.txt )
 # Nothing of this machine in them.
 user=$(id -un)
 for file in "$out"/6M-*; do

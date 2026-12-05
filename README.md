@@ -62,6 +62,22 @@ game. It is how to check that a host can be reached before anything else.
 on Linux with an AMD card only, and this has not been built into the Windows
 builds of VIctory.
 
+## The app (in the making)
+
+The next step is a program of its own, for every PC build of the game and
+not only this layer: start your game on whatever VIctory layer runs it,
+then open the app; it finds the running game, attaches to it, and asks
+whether to host or to join. Every player runs it, the host too, and each
+game then shows the others.
+
+Its source is here (`apps/sixm`: the app and the part it puts into the
+game; `crates/victory-online-game`: the game side, shared with the layer's
+built-in version; `tools/online/6M.sh`: runs it inside the game's Wine on
+Linux). It has been tried as far as it can be without a game (it finds no
+game where there is none, and gets its part loaded into another program,
+which then declines). **It has not yet attached to a real game**, so it is
+not in the releases yet.
+
 ## Where it stands
 
 Early. What has been seen working: hosting from the game's F1 menu, joining

@@ -23,6 +23,7 @@ victory-formats = { path = "crates/victory-formats" }
 victory-pipeline = { path = "crates/victory-pipeline" }
 victory-game = { path = "crates/victory-game" }
 victory-online = { path = "crates/victory-online" }
+victory-online-game = { path = "crates/victory-online-game" }
 
 # External crates
 anyhow = "1.0.104"

@@ -1,0 +1,38 @@
+[package]
+name = "sixm"
+description = "The Beginning of 6M, the app: started after the game, on whatever layer runs it, it attaches to the running game and joins or hosts a session."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The part that goes into the game.
+[lib]
+name = "sixm_hook"
+crate-type = ["cdylib"]
+
+# The app that puts it there and talks to it.
+[[bin]]
+name = "sixm"
+path = "src/bin/sixm.rs"
+
+[dependencies]
+victory-online.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+victory-online-game.workspace = true
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+] }
+
+[lints]
+workspace = true

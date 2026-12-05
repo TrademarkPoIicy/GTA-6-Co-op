@@ -534,6 +534,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
+name = "sixm"
+version = "0.1.0"
+dependencies = [
+ "tracing",
+ "tracing-subscriber",
+ "victory-online",
+ "victory-online-game",
+ "windows-sys",
+]
+
+[[package]]
 name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -820,6 +831,7 @@ dependencies = [
  "tracing",
  "victory-core",
  "victory-online",
+ "victory-online-game",
  "victory-pe",
  "windows",
  "windows-sys",
@@ -830,6 +842,15 @@ name = "victory-online"
 version = "0.1.0"
 dependencies = [
  "blake3",
+]
+
+[[package]]
+name = "victory-online-game"
+version = "0.1.0"
+dependencies = [
+ "tracing",
+ "victory-online",
+ "windows-sys",
 ]
 
 [[package]]

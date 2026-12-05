@@ -1,0 +1,433 @@
+//! The Beginning of 6M, the app: started after the game, on whatever layer
+//! runs it. It finds the running game, puts the game side into it
+//! (`sixm_hook.dll`, beside it), asks whether to host or to join and what is
+//! needed for that, and then says where the session stands until Enter ends
+//! it.
+//!
+//! It works on a game that is the build the game side knows (1.0.2.1),
+//! running in a program of the VIctory family: the title's code is found by
+//! what it is, not by the program's name (`--into <program name or process
+//! id>` names the process instead). On Linux the app is run inside the
+//! game's own Wine (`6M.sh` does that).
+//!
+//! The app and the part in the game talk through two small files beside
+//! them (`6m-session.txt`, `6m-status.txt`); `6m.txt` keeps the answers of
+//! the last time, but for the password.
+
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("6M is a Windows program: on Linux, 6M.sh runs it inside the running game's Wine.");
+    std::process::exit(1);
+}
+
+#[cfg(windows)]
+fn main() -> std::process::ExitCode {
+    app::run()
+}
+
+#[cfg(windows)]
+mod app {
+    use std::io::Write;
+    use std::path::{Path, PathBuf};
+    use std::process::ExitCode;
+    use std::time::{Duration, Instant};
+
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, MODULEENTRY32W, Module32FirstW, Module32NextW, PROCESSENTRY32W,
+        Process32FirstW, Process32NextW, TH32CS_SNAPMODULE, TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAllocEx};
+    use windows_sys::Win32::System::Threading::{
+        CreateRemoteThread, GetCurrentProcessId, GetExitCodeThread, OpenProcess,
+        PROCESS_CREATE_THREAD, PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ,
+        PROCESS_VM_WRITE, WaitForSingleObject,
+    };
+
+    const HOOK: &str = "sixm_hook.dll";
+    /// The copy the game loads, so the file can be replaced by a newer one
+    /// while a game still has the old one.
+    const LOADED: &str = "sixm_hook.loaded.dll";
+    const SESSION_FILE: &str = "6m-session.txt";
+    const STATUS_FILE: &str = "6m-status.txt";
+    const ANSWERS_FILE: &str = "6m.txt";
+    /// The title's image is larger than this: smaller modules are not read.
+    const TITLE_AT_LEAST: usize = 0x460_0000;
+
+    fn name_of(wide: &[u16]) -> String {
+        let len = wide.iter().position(|c| *c == 0).unwrap_or(wide.len());
+        String::from_utf16_lossy(&wide[..len])
+    }
+
+    /// Every running process but this one: (id, program name).
+    fn processes() -> Vec<(u32, String)> {
+        let mut out = Vec::new();
+        // SAFETY: plain process listing.
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snapshot == INVALID_HANDLE_VALUE {
+                return out;
+            }
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut more = Process32FirstW(snapshot, &mut entry);
+            while more != 0 {
+                if entry.th32ProcessID != GetCurrentProcessId() && entry.th32ProcessID != 0 {
+                    out.push((entry.th32ProcessID, name_of(&entry.szExeFile)));
+                }
+                more = Process32NextW(snapshot, &mut entry);
+            }
+            CloseHandle(snapshot);
+        }
+        out
+    }
+
+    /// The modules of a process: (name, base, size). Empty if it may not be
+    /// looked into.
+    fn modules(process: u32) -> Vec<(String, usize, usize)> {
+        let mut out = Vec::new();
+        // SAFETY: plain module listing.
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, process);
+            if snapshot == INVALID_HANDLE_VALUE {
+                return out;
+            }
+            let mut entry: MODULEENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<MODULEENTRY32W>() as u32;
+            let mut more = Module32FirstW(snapshot, &mut entry);
+            while more != 0 {
+                out.push((
+                    name_of(&entry.szModule),
+                    entry.modBaseAddr as usize,
+                    entry.modBaseSize as usize,
+                ));
+                more = Module32NextW(snapshot, &mut entry);
+            }
+            CloseHandle(snapshot);
+        }
+        out
+    }
+
+    /// Whether the process holds the title: one of its large modules is the
+    /// build the game side knows.
+    fn holds_title(process: u32, modules: &[(String, usize, usize)]) -> bool {
+        // SAFETY: reads of another process's memory through a handle opened
+        // for reading only; a read that fails gives nothing.
+        unsafe {
+            let handle: HANDLE = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, process);
+            if handle.is_null() {
+                return false;
+            }
+            let found = modules.iter().any(|(_, base, size)| {
+                *size >= TITLE_AT_LEAST
+                    && victory_online_game::title_by(*size, &|at, len| {
+                        let mut bytes = vec![0u8; len];
+                        let mut got = 0usize;
+                        (ReadProcessMemory(handle, (base + at) as _, bytes.as_mut_ptr().cast(), len, &mut got) != 0
+                            && got == len)
+                            .then_some(bytes)
+                    })
+            });
+            CloseHandle(handle);
+            found
+        }
+    }
+
+    /// The running game: (process id, program name, whether the game side
+    /// is in it already).
+    fn find_game() -> Option<(u32, String, bool)> {
+        processes().into_iter().find_map(|(id, name)| {
+            let modules = modules(id);
+            holds_title(id, &modules).then(|| {
+                let loaded = modules.iter().any(|(m, _, _)| m.eq_ignore_ascii_case(LOADED));
+                (id, name, loaded)
+            })
+        })
+    }
+
+    /// Has the process load the library at `path`.
+    fn load_into(process: u32, path: &Path) -> Result<(), &'static str> {
+        use std::os::windows::ffi::OsStrExt;
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let bytes = wide.len() * 2;
+        // SAFETY: memory of the other process that we allocate and fill, and
+        // a thread in it that runs Windows' own LoadLibraryW on that path;
+        // the function is at the same address in every process.
+        unsafe {
+            let access = PROCESS_CREATE_THREAD
+                | PROCESS_QUERY_INFORMATION
+                | PROCESS_VM_OPERATION
+                | PROCESS_VM_WRITE
+                | PROCESS_VM_READ;
+            let handle: HANDLE = OpenProcess(access, 0, process);
+            if handle.is_null() {
+                return Err("the game's process could not be opened (is it run by another user, or as administrator?)");
+            }
+            let done = (|| {
+                let there = VirtualAllocEx(handle, std::ptr::null(), bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+                if there.is_null() {
+                    return Err("no memory in the game's process");
+                }
+                if WriteProcessMemory(handle, there, wide.as_ptr().cast(), bytes, std::ptr::null_mut()) == 0 {
+                    return Err("the game's memory could not be written");
+                }
+                let kernel: Vec<u16> = "kernel32.dll\0".encode_utf16().collect();
+                let Some(load) = GetProcAddress(GetModuleHandleW(kernel.as_ptr()), c"LoadLibraryW".as_ptr().cast())
+                else {
+                    return Err("LoadLibraryW was not found");
+                };
+                let thread = CreateRemoteThread(
+                    handle,
+                    std::ptr::null(),
+                    0,
+                    Some(std::mem::transmute::<
+                        unsafe extern "system" fn() -> isize,
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> u32,
+                    >(load)),
+                    there,
+                    0,
+                    std::ptr::null_mut(),
+                );
+                if thread.is_null() {
+                    return Err("no thread could be started in the game");
+                }
+                WaitForSingleObject(thread, 15_000);
+                let mut code = 0;
+                GetExitCodeThread(thread, &mut code);
+                CloseHandle(thread);
+                if code == 0 {
+                    return Err("the game could not load 6M's file (sixm_hook.loaded.dll)");
+                }
+                Ok(())
+            })();
+            CloseHandle(handle);
+            done
+        }
+    }
+
+    /// Asks `what`, offering `last` (taken with Enter).
+    fn ask(what: &str, last: &str) -> String {
+        if last.is_empty() {
+            print!("{what}: ");
+        } else {
+            print!("{what} [{last}]: ");
+        }
+        let _ = std::io::stdout().flush();
+        let mut line = String::new();
+        let _ = std::io::stdin().read_line(&mut line);
+        let line = line.trim();
+        if line.is_empty() { last.to_owned() } else { line.to_owned() }
+    }
+
+    /// Asks a yes-or-no question, offering `last`.
+    fn yes(what: &str, last: bool) -> bool {
+        let answer = ask(&format!("{what} (y/n)"), if last { "y" } else { "n" });
+        answer.to_ascii_lowercase().starts_with('y')
+    }
+
+    /// The value of `name` in `NAME=value` lines.
+    fn value<'a>(lines: &'a str, name: &str) -> &'a str {
+        lines
+            .lines()
+            .find_map(|l| l.strip_prefix(name)?.strip_prefix('='))
+            .unwrap_or_default()
+            .trim()
+    }
+
+    /// Writes `text` to `file` by way of a file beside it.
+    fn write_whole(file: &Path, text: &str) {
+        let aside = file.with_extension("new");
+        if std::fs::write(&aside, text).is_ok() {
+            let _ = std::fs::rename(&aside, file);
+        }
+    }
+
+    /// Asks what session to be in: the session file's text.
+    fn ask_session(folder: &Path) -> String {
+        let answers = folder.join(ANSWERS_FILE);
+        let last = std::fs::read_to_string(&answers).unwrap_or_default();
+        let or = |name: &str, otherwise: &str| {
+            let was = value(&last, name);
+            if was.is_empty() { otherwise.to_owned() } else { was.to_owned() }
+        };
+        let hosting = loop {
+            match ask("Host a session, or join one? (h/j)", &or("mode", "j")).to_ascii_lowercase().chars().next() {
+                Some('h') => break true,
+                Some('j') => break false,
+                _ => {}
+            }
+        };
+        // What is kept for the next time (never the password): the old
+        // answers, with this time's over them.
+        let mut kept: Vec<(String, String)> = last
+            .lines()
+            .filter_map(|l| l.split_once('='))
+            .map(|(n, v)| (n.to_owned(), v.to_owned()))
+            .collect();
+        let mut keep = |name: &str, answer: &str| {
+            kept.retain(|(n, _)| n != name);
+            kept.push((name.to_owned(), answer.to_owned()));
+        };
+        let mut session = String::new();
+        keep("mode", if hosting { "h" } else { "j" });
+        if hosting {
+            session.push_str("VICTORY_ONLINE_SESSION=host\n");
+            let outside = yes(
+                "Let friends outside your home network in (asks your router to open the port)",
+                or("internet", "n") == "y",
+            );
+            let tests = yes(
+                "Let test players in (the ones steered by keys, with no game)",
+                or("test", "n") == "y",
+            );
+            session.push_str(&format!(
+                "VICTORY_ONLINE_INTERNET={}\nVICTORY_ONLINE_TEST={}\n",
+                u8::from(outside),
+                u8::from(tests)
+            ));
+            keep("internet", if outside { "y" } else { "n" });
+            keep("test", if tests { "y" } else { "n" });
+        } else {
+            session.push_str("VICTORY_ONLINE_SESSION=join\n");
+            let mut address = String::new();
+            while address.is_empty() {
+                address = ask("Host address", &or("address", ""));
+            }
+            session.push_str(&format!("VICTORY_ONLINE_SERVER={address}\n"));
+            keep("address", &address);
+        }
+        let port = ask("Port", &or("port", "47600"));
+        let password = ask("Session password (Enter if none)", "");
+        let name = ask("Your name", &or("name", "Player"));
+        session.push_str(&format!(
+            "VICTORY_ONLINE_PORT={port}\nVICTORY_ONLINE_NAME={name}\nVICTORY_ONLINE_KEY={password}\n"
+        ));
+        keep("port", &port);
+        keep("name", &name);
+        let text: String = kept.iter().map(|(n, v)| format!("{n}={v}\n")).collect();
+        let _ = std::fs::write(answers, text);
+        session
+    }
+
+    fn wait_enter(text: &str) {
+        ask(text, "");
+    }
+
+    pub fn run() -> ExitCode {
+        println!("The Beginning of 6M {}", env!("CARGO_PKG_VERSION"));
+        println!("Story mode with friends: start your game, load into the world, then this.\n");
+        let Some(folder) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_owned)) else {
+            eprintln!("where this program is could not be told");
+            return ExitCode::FAILURE;
+        };
+        let hook: PathBuf = folder.join(HOOK);
+        if !hook.is_file() {
+            eprintln!("{HOOK} is missing beside this program: get both files again");
+            wait_enter("Press Enter to close");
+            return ExitCode::FAILURE;
+        }
+        // `--into <program name or process id>` names the game's process
+        // instead of looking for it (for a game the search misses).
+        let named = std::env::args().skip_while(|a| a != "--into").nth(1);
+        print!("looking for the running game... ");
+        let _ = std::io::stdout().flush();
+        let game = match &named {
+            None => find_game(),
+            Some(named) => processes()
+                .into_iter()
+                .find(|(id, name)| name.eq_ignore_ascii_case(named) || id.to_string() == *named)
+                .map(|(id, name)| {
+                    let loaded = modules(id).iter().any(|(m, _, _)| m.eq_ignore_ascii_case(LOADED));
+                    (id, name, loaded)
+                }),
+        };
+        let Some((process, program, loaded)) = game else {
+            println!("not found.");
+            println!("Start the game (build 1.0.2.1, on a VIctory layer) and load into the world, then start this again.");
+            println!("If the game is running as administrator, this must be too.");
+            wait_enter("Press Enter to close");
+            return ExitCode::from(2);
+        };
+        println!("found: {program} (process {process}).");
+        let (session, status) = (folder.join(SESSION_FILE), folder.join(STATUS_FILE));
+        let text = ask_session(&folder);
+        println!();
+        if !loaded {
+            // A status from another run says nothing about this one.
+            let _ = std::fs::remove_file(&status);
+            write_whole(&session, &text);
+            let copy = folder.join(LOADED);
+            if let Err(e) = std::fs::copy(&hook, &copy) {
+                eprintln!("{LOADED} could not be written beside this program: {e}");
+                wait_enter("Press Enter to close");
+                return ExitCode::FAILURE;
+            }
+            if let Err(why) = load_into(process, &copy) {
+                eprintln!("6M could not be put into the game: {why}");
+                wait_enter("Press Enter to close");
+                return ExitCode::FAILURE;
+            }
+        } else {
+            println!("6M is in this game already: only the session changes.");
+            write_whole(&session, &text);
+        }
+        // What the part in the game says, as it changes.
+        let started = Instant::now();
+        let mut said = String::new();
+        let (leave, left) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+            let _ = leave.send(());
+        });
+        println!("Press Enter to leave the session and close.\n");
+        loop {
+            let now = std::fs::read_to_string(&status).unwrap_or_default();
+            if now.is_empty() && started.elapsed() > Duration::from_secs(15) && said.is_empty() {
+                println!("the game has not answered: look at 6m.log beside this program.");
+                said = "-".into();
+            }
+            if value(&now, "attached") == "no" {
+                println!("not attached: {}", value(&now, "problem"));
+                wait_enter("Press Enter to close");
+                return ExitCode::from(3);
+            }
+            if value(&now, "attached") == "yes" {
+                let line = format!(
+                    "{}{}{}",
+                    value(&now, "state"),
+                    match value(&now, "who") {
+                        "" => String::new(),
+                        who => format!(": {who}"),
+                    },
+                    match value(&now, "addresses") {
+                        "" => String::new(),
+                        addresses => format!("\n  {addresses}"),
+                    }
+                );
+                if line != said {
+                    if said.is_empty() || said == "-" {
+                        println!(
+                            "attached: {} commands found; it can make people: {}, vehicles: {}{}",
+                            value(&now, "commands"),
+                            value(&now, "people"),
+                            value(&now, "vehicles"),
+                            if value(&now, "in_the_world") == "true" { "" } else { " (waiting for the game to be in the world)" }
+                        );
+                    }
+                    println!("{line}");
+                    said = line;
+                }
+            }
+            if left.recv_timeout(Duration::from_millis(500)).is_ok() {
+                break;
+            }
+        }
+        write_whole(&session, "VICTORY_ONLINE_SESSION=off\n");
+        println!("left the session. 6M stays in the game, doing nothing, until the game closes.");
+        std::thread::sleep(Duration::from_millis(800));
+        ExitCode::SUCCESS
+    }
+}
