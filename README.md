@@ -34,6 +34,27 @@ curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M
 curl.exe -L -o 6M-test-player.exe https://github.com/TrademarkPoIicy/The-Beginning-of-6M/releases/latest/download/6M-test-player-windows.exe; .\6M-test-player.exe
 ```
 
+### Uninstall
+
+**Linux**, one line: removes what the install above put in `~/6M` and its
+desktop icons, and nothing else (not the xmem checkout, the game or saves):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/remove.sh | bash
+```
+
+**Windows** (PowerShell), in the folder the install line was run in: the
+program and the small file where it keeps the last address and name.
+
+```powershell
+Remove-Item 6M-test-player.exe, xmem-online-test.txt -ErrorAction SilentlyContinue
+```
+
+Nothing else was put on a Windows PC: no service, no registry entries, no
+start-up item.
+
+### What the test player is
+
 The test player is a second player steered with W A S D: it asks for the
 host's address, port and password, and a character then moves in the host's
 game. It is how to check that a host can be reached before anything else.

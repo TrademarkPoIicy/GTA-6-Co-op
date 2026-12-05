@@ -15,6 +15,8 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/get.sh | XMEM_GAME=/path/to/xmem bash
 #
+# To take it away again: the same line with remove.sh in place of get.sh.
+#
 # SIXM_HOME=<folder> puts it elsewhere than ~/6M; SIXM_DESKTOP=0 makes no
 # desktop icons. Nothing of the game is downloaded or included: only this
 # project's own programs.

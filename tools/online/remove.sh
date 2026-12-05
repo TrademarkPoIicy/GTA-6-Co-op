@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# The Beginning of 6M: the one-line uninstall for Linux.
+#
+#   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/remove.sh | bash
+#
+# takes away what the one-line install put there, and only that: in ~/6M (or
+# SIXM_HOME) the downloaded programs, the launcher, the built game side
+# (app/) and the fetched source (src/), and the desktop icons that point
+# into it. It says each thing it removes.
+#
+# Left alone: the VIctory xmem checkout, the game, saves, and the Online
+# lines the game's menu wrote into the checkout's run.conf (they do nothing
+# without this; delete the VICTORY_ONLINE_ lines there if you like).
+set -euo pipefail
+dest=${SIXM_HOME:-$HOME/6M}
+gone=0
+remove() {
+  if [ -e "$1" ] || [ -L "$1" ]; then
+    rm -rf -- "$1"
+    echo "removed $1"
+    gone=1
+  fi
+}
+if [ ! -d "$dest" ]; then
+  echo "6M: nothing at $dest"
+else
+  # The downloaded programs and their launcher, by name.
+  for file in 6M-test-player-linux 6M-server-linux 6M-test-player-linux.new 6M-server-linux.new xmem-online-test.txt; do
+    remove "$dest/bin/$file"
+  done
+  rmdir "$dest/bin" 2> /dev/null || true
+  remove "$dest/test-player.sh"
+  # The built game side: only a folder this project's install made.
+  if [ -f "$dest/app/BUILT-ON" ] && [ -f "$dest/app/start.sh" ]; then remove "$dest/app"; fi
+  # The fetched source: only a clone of this project.
+  if [ -d "$dest/src/.git" ] && git -C "$dest/src" remote get-url origin 2> /dev/null | grep -q "The-Beginning-of-6M"; then
+    remove "$dest/src"
+  fi
+  # The folder itself, if nothing else is in it.
+  if rmdir "$dest" 2> /dev/null; then echo "removed $dest"; else
+    [ -d "$dest" ] && echo "left $dest: it holds other things ($(ls -A "$dest" | head -3 | tr '\n' ' '))"
+  fi
+fi
+# The desktop icons, if they point into that folder.
+for entry in "$HOME/Desktop/6M-test-player.desktop" "$HOME/Desktop/xmem-online.desktop"; do
+  if [ -f "$entry" ] && grep -q "^Exec=.*$dest/" "$entry"; then remove "$entry"; fi
+done
+if [ "$gone" = 1 ]; then echo "6M: uninstalled."; else echo "6M: nothing of it was installed here."; fi
