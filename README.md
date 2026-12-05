@@ -22,6 +22,13 @@ join (the host's address, the port, a name, the session's password). Every
 player runs it, the host too; each game then shows the others, and what
 each player does goes both ways through the host.
 
+While it is there, a small sign at the top left corner of the game's
+window says so and where the session stands ("6M · hosting · 2 players"):
+a green dot in a session, amber on the way in, red when something is
+wrong, grey with no session, and for a few seconds who joined or left. It
+takes no clicks and no keys. (It lies over the game's window: a game in
+exclusive full screen on Windows hides it.)
+
 **New, and not yet tried in a real game** (see "Where it stands"). It
 changes the running game's code to attach, so save first: a crash is
 possible.
@@ -99,7 +106,8 @@ program whose threads call the two commands the app rides on without
 pause, at the title's own places): the app found it by its code, put its
 part in while those threads ran (over a billion calls, none answered
 wrong), hosted a session a test player joined, then joined a session on a
-server with a test player in it (`tools/online/dev/standin.sh`). On Linux,
+server with a test player in it, with the indicator shown over the
+stand-in's window throughout (`tools/online/dev/standin.sh`). On Linux,
 run inside a real running game's Wine, it found the game by its code and
 stopped at its first question. **It has not yet attached to a real game,
 and nothing of it has been run on Windows.** Its source: `apps/sixm` (the app and the part it puts into the game),

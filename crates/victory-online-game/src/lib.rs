@@ -33,9 +33,11 @@
 
 mod debug;
 mod engine;
+mod indicator;
 pub(crate) mod native;
 mod world;
 
+pub use indicator::start as show_indicator;
 pub use world::set_tune_file;
 
 use std::sync::OnceLock;

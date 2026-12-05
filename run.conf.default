@@ -48,6 +48,14 @@ VICTORY_ONLINE_INTERNET=
 # label: Test players
 VICTORY_ONLINE_TEST=
 
+# A small sign at the top left corner of the game while a session is asked
+# for: where it stands ("6M - hosting - 2 players"), a dot for how it goes
+# (green in a session, amber on the way in, red when something is wrong), and
+# for a few seconds who joined or left. 0 takes it away.
+# choices: 1|0
+# label: Indicator
+VICTORY_ONLINE_INDICATOR=1
+
 # The name the others see. Not set: the local gamertag (VICTORY_GAMERTAG),
 # else "Player".
 # input: text

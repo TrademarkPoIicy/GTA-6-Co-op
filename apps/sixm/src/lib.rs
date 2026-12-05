@@ -6,8 +6,8 @@
 //!
 //! - `6m-session.txt`, written by the app: the session to be in, as
 //!   `NAME=value` lines (`VICTORY_ONLINE_SESSION=host|join|off`, `_SERVER`,
-//!   `_PORT`, `_NAME`, `_KEY`, `_INTERNET`, `_TEST`). Read again whenever it
-//!   changes.
+//!   `_PORT`, `_NAME`, `_KEY`, `_INTERNET`, `_TEST`, `_INDICATOR`). Read
+//!   again whenever it changes.
 //! - `6m-status.txt`, written here once a second: whether it is attached,
 //!   where the session stands, who is in it, what to tell friends.
 //!
@@ -116,6 +116,8 @@ fn run() {
         }
     };
     victory_online_game::set_tune_file(folder.join(TUNE_FILE));
+    // The sign in the game that 6M is there, with a session or without.
+    victory_online_game::show_indicator(true);
     let session = folder.join(SESSION_FILE);
     let (mut asked, mut stamp) = (Settings::default(), None);
     loop {

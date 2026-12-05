@@ -52,6 +52,10 @@ pub struct Settings {
     /// steered by keys or repeating someone, for trying the session
     /// without a second game.
     pub test: bool,
+    /// The indicator in the game (`VICTORY_ONLINE_INDICATOR`; shown unless
+    /// 0): a small sign at the corner of the game's window that says where
+    /// the session stands.
+    pub indicator: bool,
 }
 
 /// Whether friends outside the host's home network can get in.
@@ -82,6 +86,7 @@ impl Default for Settings {
             password: String::new(),
             internet: false,
             test: false,
+            indicator: true,
         }
     }
 }
@@ -109,6 +114,7 @@ impl Settings {
             password: text("VICTORY_ONLINE_KEY").unwrap_or_default(),
             internet: text("VICTORY_ONLINE_INTERNET").as_deref() == Some("1"),
             test: text("VICTORY_ONLINE_TEST").as_deref() == Some("1"),
+            indicator: text("VICTORY_ONLINE_INDICATOR").as_deref() != Some("0"),
         }
     }
 
@@ -173,6 +179,85 @@ impl Status {
             }
         }
     }
+}
+
+/// What the indicator in the game says, and how it should look.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Indicator {
+    pub mood: Mood,
+    pub text: String,
+}
+
+/// How the indicator's dot is coloured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mood {
+    /// There, with no session.
+    Quiet,
+    /// On the way into a session.
+    Working,
+    /// In a session.
+    Good,
+    /// Something is wrong; the text says what.
+    Bad,
+}
+
+impl Status {
+    /// What the indicator in the game says of this: short enough for a
+    /// corner of the screen. `always`: say so too when no session is asked
+    /// for (the app, which a player has just put into the game), instead
+    /// of nothing (the layer's built-in version, which is always there).
+    pub fn indicator(&self, always: bool) -> Option<Indicator> {
+        let say = |mood, text: String| Some(Indicator { mood, text: format!("6M \u{b7} {text}") });
+        if !self.problem.is_empty() {
+            return say(Mood::Bad, shortened(&self.problem, 64));
+        }
+        let players = |n: usize| format!("{n} player{}", if n == 1 { "" } else { "s" });
+        match (self.phase, self.mode) {
+            (Phase::Off, _) if always => say(Mood::Quiet, "on, no session".into()),
+            (Phase::Off, _) => None,
+            (Phase::Connecting, Mode::Host) => say(Mood::Working, "starting the session\u{2026}".into()),
+            (Phase::Connecting, _) => say(Mood::Working, "joining\u{2026}".into()),
+            (Phase::Lost, _) => say(Mood::Working, "lost the host, asking again\u{2026}".into()),
+            (Phase::Refused(_), _) => say(Mood::Bad, shortened(&self.line(), 64)),
+            (Phase::Joined, Mode::Host) => {
+                say(Mood::Good, format!("hosting \u{b7} {}", players(self.members.len().max(1))))
+            }
+            (Phase::Joined, _) => {
+                say(Mood::Good, format!("in session \u{b7} {}", players(self.members.len().max(1))))
+            }
+        }
+    }
+
+    /// The names of the others in the session (not the player's own).
+    pub fn others(&self) -> Vec<String> {
+        self.members
+            .iter()
+            .filter(|m| Some(m.id) != self.me)
+            .map(|m| m.name.clone())
+            .collect()
+    }
+}
+
+/// `text`, cut to `most` characters with an ellipsis if it is longer.
+fn shortened(text: &str, most: usize) -> String {
+    if text.chars().count() <= most {
+        return text.to_owned();
+    }
+    let mut cut: String = text.chars().take(most.saturating_sub(1)).collect();
+    cut.push('\u{2026}');
+    cut
+}
+
+/// Whether the indicator in the game is wanted: as the last settings a
+/// session was started or ended with said (shown until told otherwise).
+static INDICATOR: AtomicBool = AtomicBool::new(true);
+
+/// The settings of the last [`start`].
+static LAST: Mutex<Option<Settings>> = Mutex::new(None);
+
+/// Whether the indicator in the game is wanted.
+pub fn indicator_wanted() -> bool {
+    INDICATOR.load(Ordering::Relaxed)
 }
 
 impl Status {
@@ -307,7 +392,19 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// [`Mode::Off`] it only ends it. Why it did not start, if it did not, is
 /// also kept for [`status`].
 pub fn start(settings: &Settings) -> Result<(), String> {
+    INDICATOR.store(settings.indicator, Ordering::Relaxed);
+    // The indicator alone turned on or off: the session goes on as it is.
+    let same_session = lock(&LAST).as_ref().is_some_and(|was| {
+        let mut was = was.clone();
+        was.indicator = settings.indicator;
+        was == *settings
+    });
+    if same_session {
+        *lock(&LAST) = Some(settings.clone());
+        return Ok(());
+    }
     let result = begin(settings);
+    *lock(&LAST) = Some(settings.clone());
     *lock(&PROBLEM) = result.as_ref().err().cloned().unwrap_or_default();
     result
 }
@@ -439,6 +536,8 @@ fn begin(settings: &Settings) -> Result<(), String> {
 /// Ends the session, telling the server. Does not wait for a client that is
 /// still looking its server's name up: that one ends by itself.
 pub fn stop() {
+    // Whatever is asked for next starts anew.
+    *lock(&LAST) = None;
     let Some(session) = lock(&SESSION).take() else {
         return;
     };
@@ -500,13 +599,58 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_indicator_says_where_the_session_stands() {
+        let member = |id, name: &str| Member {
+            id,
+            name: name.into(),
+            test: false,
+            via: Via::ThisPc,
+        };
+        let mut status = Status::default();
+        // No session: nothing for the built-in version, a word from the app.
+        assert_eq!(status.indicator(false), None);
+        let quiet = status.indicator(true).expect("said");
+        assert_eq!((quiet.mood, quiet.text.as_str()), (Mood::Quiet, "6M \u{b7} on, no session"));
+        status.mode = Mode::Host;
+        status.phase = Phase::Connecting;
+        assert_eq!(status.indicator(false).expect("said").mood, Mood::Working);
+        status.phase = Phase::Joined;
+        status.me = Some(0);
+        status.members = vec![member(0, "Ann")];
+        let alone = status.indicator(false).expect("said");
+        assert_eq!((alone.mood, alone.text.as_str()), (Mood::Good, "6M \u{b7} hosting \u{b7} 1 player"));
+        status.members.push(member(1, "Bo"));
+        assert_eq!(status.indicator(false).expect("said").text, "6M \u{b7} hosting \u{b7} 2 players");
+        assert_eq!(status.others(), ["Bo"]);
+        status.mode = Mode::Join;
+        assert_eq!(status.indicator(false).expect("said").text, "6M \u{b7} in session \u{b7} 2 players");
+        status.phase = Phase::Lost;
+        assert_eq!(status.indicator(false).expect("said").mood, Mood::Working);
+        // What is wrong is said, cut to fit a corner of the screen.
+        status.problem = "port 47600 could not be opened: ".to_owned() + &"x".repeat(80);
+        let bad = status.indicator(false).expect("said");
+        assert_eq!(bad.mood, Mood::Bad);
+        assert!(bad.text.chars().count() <= 5 + 64 && bad.text.ends_with('\u{2026}'), "{}", bad.text);
+    }
+
+    #[test]
+    fn the_indicator_is_on_unless_set_to_zero() {
+        let with = |value: Option<&'static str>| {
+            Settings::from(move |name| (name == "VICTORY_ONLINE_INDICATOR").then_some(value?.to_owned()))
+        };
+        assert!(with(None).indicator);
+        assert!(with(Some("1")).indicator);
+        assert!(!with(Some("0")).indicator);
+    }
+
+    #[test]
     fn settings_come_from_their_names() {
         let get = |name: &str| {
             Some(
                 match name {
                     "VICTORY_ONLINE_SESSION" => "join",
                     "VICTORY_ONLINE_SERVER" => " 10.0.0.5:5000 ",
-                    "VICTORY_ONLINE_NAME" => "Jess",
+                    "VICTORY_ONLINE_NAME" => "Anna",
                     "VICTORY_ONLINE_KEY" => "pw",
                     _ => return None,
                 }
@@ -519,10 +663,11 @@ mod tests {
                 mode: Mode::Join,
                 server: "10.0.0.5:5000".into(),
                 port: proto::DEFAULT_PORT,
-                name: "Jess".into(),
+                name: "Anna".into(),
                 password: "pw".into(),
                 internet: false,
                 test: false,
+                indicator: true,
             }
         );
         let testing = Settings::from(|n| (n == "VICTORY_ONLINE_TEST").then(|| "1".to_owned()));
@@ -537,8 +682,8 @@ mod tests {
         assert_eq!(any.port, 25_000);
         let none = Settings::from(|n| (n == "VICTORY_ONLINE_PORT").then(|| "70000".to_owned()));
         assert_eq!(none.port, proto::DEFAULT_PORT);
-        let tagged = Settings::from(|n| (n == "VICTORY_GAMERTAG").then(|| "Jess".to_owned()));
-        assert_eq!(tagged.name, "Jess");
+        let tagged = Settings::from(|n| (n == "VICTORY_GAMERTAG").then(|| "Anna".to_owned()));
+        assert_eq!(tagged.name, "Anna");
     }
 
     #[test]
@@ -555,7 +700,7 @@ mod tests {
         let host = Settings {
             mode: Mode::Host,
             port: 47_699,
-            name: "Jess".into(),
+            name: "Anna".into(),
             ..Settings::default()
         };
         start(&host).expect("hosting starts");

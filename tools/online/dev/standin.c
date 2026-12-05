@@ -4,7 +4,10 @@
 // them, while more threads come and go. Every call must answer 42, before,
 // during and after the app changes the commands' first bytes.
 //
-//   standin.exe <stand-in title image> [seconds]
+//   standin.exe <stand-in title image> [seconds] [window]
+//
+// With "window" it also opens a window as a game has one, for the indicator
+// to sit on.
 //
 // Once a second it says how many calls were made, how many answered wrong,
 // and how each command begins (56 as the title has it, e9 once ridden on).
@@ -57,11 +60,42 @@ static DWORD WINAPI churn(void *unused) {
   return 0;
 }
 
+static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
+  if (message == WM_DESTROY) {
+    PostQuitMessage(0);
+    return 0;
+  }
+  return DefWindowProcA(window, message, w, l);
+}
+
+// The game's window: plain blue, 1280 by 720 inside.
+static DWORD WINAPI window_thread(void *unused) {
+  (void)unused;
+  WNDCLASSA kind = {0};
+  kind.lpfnWndProc = window_proc;
+  kind.hInstance = GetModuleHandleA(NULL);
+  kind.lpszClassName = "standin-game";
+  kind.hbrBackground = CreateSolidBrush(RGB(40, 70, 110));
+  kind.hCursor = LoadCursor(NULL, IDC_ARROW);
+  RegisterClassA(&kind);
+  RECT frame = {0, 0, 1280, 720};
+  AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE);
+  CreateWindowExA(0, "standin-game", "stand-in game", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 120, 90,
+                  frame.right - frame.left, frame.bottom - frame.top, NULL, NULL, kind.hInstance, NULL);
+  MSG message;
+  while (GetMessageA(&message, NULL, 0, 0) > 0) {
+    TranslateMessage(&message);
+    DispatchMessageA(&message);
+  }
+  return 0;
+}
+
 int main(int argc, char **argv) {
   if (argc < 2) {
-    fprintf(stderr, "usage: standin.exe <stand-in title image> [seconds]\n");
+    fprintf(stderr, "usage: standin.exe <stand-in title image> [seconds] [window]\n");
     return 2;
   }
+  if (argc > 3) CloseHandle(CreateThread(NULL, 0, window_thread, NULL, 0, NULL));
   int seconds = argc > 2 ? atoi(argv[2]) : 120;
   unsigned char *image = (unsigned char *)LoadLibraryA(argv[1]);
   if (!image) {

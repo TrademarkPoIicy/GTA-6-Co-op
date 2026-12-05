@@ -54,6 +54,7 @@ what they ask for takes effect at once, without a restart. See
 | `VICTORY_ONLINE_PORT` | `47600` | The session's UDP port, any free one from 1024 to 65535; the same for everyone |
 | `VICTORY_ONLINE_INTERNET` | unset | `1`: while hosting, ask the home router (UPnP) to pass the session's port in, so friends outside the home network can join; taken back when hosting stops |
 | `VICTORY_ONLINE_TEST` | unset | `1`: while hosting, let test players in (steered by keys from another PC, or repeating a player), for trying the session without a second game |
+| `VICTORY_ONLINE_INDICATOR` | `1` | The sign at the top left corner of the game while a session is asked for: where it stands, a dot for how it goes, who joined or left. `0`: none |
 | `VICTORY_ONLINE_NAME` | `VICTORY_GAMERTAG`, else `Player` | The name the others see |
 | `VICTORY_ONLINE_KEY` | unset | The session password, the same for everyone; only its holders can join |
 | `VICTORY_ONLINE_DEBUG` | unset | A port on this machine only that runs test lines on the title's script thread (for work on xmem online) |

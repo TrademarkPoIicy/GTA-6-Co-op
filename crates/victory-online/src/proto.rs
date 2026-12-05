@@ -552,7 +552,7 @@ mod tests {
         round(Message::Roster(vec![
             Member {
                 id: 0,
-                name: "Jess".into(),
+                name: "Anna".into(),
                 test: false,
                 via: Via::ThisPc,
             },
@@ -611,7 +611,7 @@ mod tests {
     fn another_versions_asking_is_still_read_for_its_version() {
         // Version 1 had no test mark at the end: its body is one byte short.
         let mut body = vec![1u8, 4];
-        body.extend(b"Jess");
+        body.extend(b"Anna");
         body.extend(7u64.to_le_bytes());
         let Some(Message::Hello { version, .. }) = Message::decode(HELLO, &body) else {
             panic!("not read");
@@ -621,7 +621,7 @@ mod tests {
 
     #[test]
     fn names_are_made_showable() {
-        assert_eq!(clean_name("  Jess \n"), "Jess");
+        assert_eq!(clean_name("  Anna \n"), "Anna");
         assert_eq!(clean_name(""), "Player");
         assert_eq!(clean_name("a\u{7}b"), "ab");
         let long = clean_name(&"é".repeat(40));

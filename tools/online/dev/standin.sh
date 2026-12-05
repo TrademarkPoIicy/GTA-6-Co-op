@@ -10,6 +10,11 @@
 #   2. join:  a session server and a test player run on this PC; the app, its
 #             part in the stand-in already, joins that session; leaves.
 #
+# Where a desktop can be started off-screen (gnome-shell), the stand-in gets
+# a window there and the indicator is looked for on it: pictures of that
+# desktop are kept as <work>/indicator-*.png. Nothing is shown on the
+# player's own screen.
+#
 # It passes if no call of the stand-in ever answered wrong, the part in the
 # game ran among its "scripts", and both sessions held the players expected.
 # What it cannot show is the game itself: the people and vehicles the game
@@ -39,15 +44,24 @@ server=${SERVER:-$host/xmem-online-server}
   echo "build the test player and the server first:"
   echo "  CARGO_TARGET_DIR=$tree/target/host cargo build --release -p victory-online --bins --examples"; exit 1; }
 python3 "$tree/tools/online/dev/standin_title.py" "$work/standin-title.dll" || exit 1
-x86_64-w64-mingw32-gcc -O1 -o "$work/standin.exe" "$tree/tools/online/dev/standin.c" || exit 1
+x86_64-w64-mingw32-gcc -O1 -o "$work/standin.exe" "$tree/tools/online/dev/standin.c" -lgdi32 || exit 1
 # The checkout's Wine, in a prefix of this test's own.
 wine=$(cd "$game" && source ./env.sh > /dev/null 2>&1 && echo "$WINE_BIN")
 wineserver=$(cd "$game" && source ./env.sh > /dev/null 2>&1 && echo "$WINESERVER_BIN")
 libs=$(cd "$game" && source ./env.sh > /dev/null 2>&1 && echo "${LD_LIBRARY_PATH:-}")
 [ -x "$wine" ] || { echo "no Wine found through $game/env.sh"; exit 1; }
+# Never the player's own screen: the off-screen desktop of this test, or none.
+shown=()
 in_wine() {
-  env -u WINESERVERSOCKET WINEPREFIX="$work/prefix" WINESERVER="$wineserver" WINEDEBUG=-all \
+  env -u WINESERVERSOCKET -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY "${shown[@]}" \
+    WINEPREFIX="$work/prefix" WINESERVER="$wineserver" WINEDEBUG=-all \
     LD_LIBRARY_PATH="$libs" WINEDLLOVERRIDES="mscoree,mshtml=" "$wine" "$@"
+}
+picture() { # picture <name>: the off-screen desktop as it is now
+  [ "${#shown[@]}" -gt 0 ] || return 1
+  gdbus call --address "$(cat "$work/bus")" --dest org.gnome.Shell.Screenshot \
+    --object-path /org/gnome/Shell/Screenshot --method org.gnome.Shell.Screenshot.Screenshot \
+    false false "$work/$1.png" > /dev/null 2>&1
 }
 failed=0
 check() { # check <what> <command...>
@@ -63,12 +77,40 @@ pids=()
 finish() {
   for pid in "${pids[@]}"; do kill "$pid" 2> /dev/null; done
   env WINEPREFIX="$work/prefix" "$wineserver" -k 2> /dev/null
+  # The off-screen desktop's whole group (it was started as a session of its own).
+  [ -f "$work/shell.pid" ] && kill -TERM -- "-$(cat "$work/shell.pid")" 2> /dev/null
+  rm -f "$work/shell.pid"
 }
 trap finish EXIT
 
+# A desktop nobody sees, for the stand-in's window and the indicator on it.
+rm -f "$work"/indicator-*.png "$work/bus"
+if [ "${SHOW:-1}" != 0 ] && command -v gnome-shell > /dev/null && command -v gdbus > /dev/null; then
+  # Its X display is the lowest one made from here on (a name may be one an
+  # earlier desktop left behind, so the names alone do not tell).
+  touch "$work/x-before"
+  sleep 0.1
+  setsid dbus-run-session -- sh -c 'echo "$DBUS_SESSION_BUS_ADDRESS" > "$1/bus"; exec gnome-shell --headless --unsafe-mode --virtual-monitor 1920x1080 --wayland-display wl-6m-standin' sh "$work" \
+    > "$work/shell.log" 2>&1 &
+  echo $! > "$work/shell.pid"
+  new=
+  for _ in $(seq 40); do
+    new=$(find /tmp/.X11-unix -maxdepth 1 -name 'X*' -newer "$work/x-before" -printf '%f\n' 2> /dev/null | sort -V | head -1)
+    [ -n "$new" ] && [ -s "$work/bus" ] && break
+    sleep 0.5
+  done
+  if [ -n "$new" ]; then
+    sleep 2
+    shown=("DISPLAY=:${new#X}" "XAUTHORITY=$(ls -t "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* 2> /dev/null | head -1)")
+    echo "an off-screen desktop for the stand-in's window: ${shown[0]}"
+  else
+    echo "no off-screen desktop came up ($work/shell.log): the indicator is not looked for"
+  fi
+fi
+
 echo "the stand-in game (its own Wine prefix: $work/prefix)"
 title="Z:${work//\//\\}\\standin-title.dll"
-in_wine "$work/standin.exe" "$title" 150 > "$work/game.log" 2>&1 &
+in_wine "$work/standin.exe" "$title" 150 ${shown[0]:+window} > "$work/game.log" 2>&1 &
 pids+=($!)
 wait_for 90 "stand-in game: process" "$work/game.log" || { echo "  FAIL  it did not start: $work/game.log"; cat "$work/game.log"; exit 1; }
 wait_for 10 " 2 s:" "$work/game.log"
@@ -97,8 +139,18 @@ wait_for 20 "Tester" "$work/app1.log"
 check "the app says it hosts" grep -qi "hosting" "$work/app1.log"
 check "a test player got into the app's session" grep -qi "joined" "$work/player1.log"
 check "the app shows the test player" grep -q "Tester" "$work/app1.log"
+if [ "${#shown[@]}" -gt 0 ]; then
+  wait_for 10 "the indicator is shown over the game" "$work/6M/6m.log"
+  check "the indicator is shown over the stand-in's window" grep -q "the indicator is shown over the game" "$work/6M/6m.log"
+  sleep 1
+  picture indicator-1-hosting && echo "        picture: $work/indicator-1-hosting.png"
+fi
 wait "$app"
 check "the app left when told" grep -q "left the session" "$work/app1.log"
+if [ "${#shown[@]}" -gt 0 ]; then
+  sleep 1
+  picture indicator-2-no-session && echo "        picture: $work/indicator-2-no-session.png"
+fi
 check "the app says a thing once, not at every change of the answer time" \
   bash -c "[ \$(grep -c 'in session, 2 players' '$work/app1.log') -le 2 ]"
 kill "$tester" 2> /dev/null
@@ -118,6 +170,10 @@ wait_for 30 "Walker" "$work/app2.log"
 check "the app saw its part is in already" grep -q "in this game already" "$work/app2.log"
 check "the server took the app's game in" grep -q "Guest joined" "$work/server2.log"
 check "the app shows who else is there" grep -q "Walker" "$work/app2.log"
+if [ "${#shown[@]}" -gt 0 ]; then
+  sleep 1
+  picture indicator-3-joined && echo "        picture: $work/indicator-3-joined.png"
+fi
 wait "$app"
 check "the app left when told" grep -q "left the session" "$work/app2.log"
 wait_for 15 "Guest left\|Guest is gone" "$work/server2.log" || true

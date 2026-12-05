@@ -33,7 +33,7 @@ fn server(password: &str, players: usize) -> (Server, String) {
 #[test]
 fn two_players_see_each_other() {
     let (mut server, addr) = server("pw", 16);
-    let mut a = Client::connect(&addr, "Jess", "pw").expect("a");
+    let mut a = Client::connect(&addr, "Anna", "pw").expect("a");
     let mut b = Client::connect(&addr, "Mo", "pw").expect("b");
     let mut now = 1000.0;
     assert!(
@@ -44,7 +44,7 @@ fn two_players_see_each_other() {
     );
     assert_ne!(a.id, b.id);
     let names: Vec<&str> = a.roster.iter().map(|m| m.name.as_str()).collect();
-    assert!(names.contains(&"Jess") && names.contains(&"Mo"), "{names:?}");
+    assert!(names.contains(&"Anna") && names.contains(&"Mo"), "{names:?}");
 
     // A runs east at 4 m/s; B is to see them, a moment late, where they were.
     for step in 0..60u32 {
@@ -68,7 +68,7 @@ fn two_players_see_each_other() {
     let views = b.views(now);
     assert_eq!(views.len(), 1);
     let seen = &views[0];
-    assert_eq!(seen.name, "Jess");
+    assert_eq!(seen.name, "Anna");
     assert_eq!(Some(seen.id), a.id);
     assert_eq!(seen.state.gait, Gait::Run);
     assert_eq!(seen.state.model, 0x6b13_b6b4_3f95_9856);
@@ -99,12 +99,12 @@ fn a_test_player_gets_in_only_while_the_host_lets_them() {
     // it is and where it comes from.
     server.allow_test_players(true);
     let mut keys = Client::connect_as(&addr, "Keys", "pw", true).expect("keys");
-    let mut game = Client::connect(&addr, "Jess", "pw").expect("game");
+    let mut game = Client::connect(&addr, "Anna", "pw").expect("game");
     assert!(run(&mut server, &mut [&mut keys, &mut game], &mut now, |c| c
         .iter()
         .all(|c| c.phase == Phase::Joined && c.roster.len() == 2)));
     let listed = |name: &str| game.roster.iter().find(|m| m.name == name).cloned().expect("listed");
-    assert!(listed("Keys").test && !listed("Jess").test);
+    assert!(listed("Keys").test && !listed("Anna").test);
     assert_eq!(listed("Keys").via, victory_online::Via::ThisPc);
 }
 
@@ -148,7 +148,7 @@ fn what_is_not_of_the_session_is_ignored() {
     // Someone without the password sends what looks like a first packet:
     // the server neither answers nor takes them in.
     let (mut server, addr) = server("pw", 16);
-    let mut a = Client::connect(&addr, "Jess", "pw").expect("a");
+    let mut a = Client::connect(&addr, "Anna", "pw").expect("a");
     let mut now = 0.0;
     assert!(run(&mut server, &mut [&mut a], &mut now, |c| c[0].phase == Phase::Joined));
     assert_eq!(server.members().len(), 1);

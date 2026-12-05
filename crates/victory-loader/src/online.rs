@@ -42,6 +42,9 @@ pub unsafe fn install(base: usize, size: usize) {
             return;
         }
     }
+    // The sign in the game's corner while a session is asked for (the
+    // menu's Indicator row turns it off).
+    victory_online_game::show_indicator(false);
     // The session the settings ask for starts with the game; the menu can
     // start another.
     let settings = victory_online::Settings::from_env();

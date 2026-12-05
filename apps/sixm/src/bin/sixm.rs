@@ -326,6 +326,12 @@ mod app {
         session.push_str(&format!(
             "VICTORY_ONLINE_PORT={port}\nVICTORY_ONLINE_NAME={name}\nVICTORY_ONLINE_KEY={password}\n"
         ));
+        // The sign in the game's corner: there unless `indicator=n` is
+        // written into the kept answers (6m.txt).
+        session.push_str(&format!(
+            "VICTORY_ONLINE_INDICATOR={}\n",
+            u8::from(or("indicator", "y") != "n")
+        ));
         keep("port", &port);
         keep("name", &name);
         let text: String = kept.iter().map(|(n, v)| format!("{n}={v}\n")).collect();
@@ -404,6 +410,7 @@ mod app {
             let _ = std::io::stdin().read_line(&mut line);
             let _ = leave.send(());
         });
+        println!("In the game, the sign at the top left corner says where the session stands.");
         println!("Press Enter to leave the session and close.\n");
         loop {
             let now = std::fs::read_to_string(&status).unwrap_or_default();
@@ -449,7 +456,9 @@ mod app {
                 break;
             }
         }
-        write_whole(&session, "VICTORY_ONLINE_SESSION=off\n");
+        // The indicator's setting stays as the session had it.
+        let sign = text.lines().find(|l| l.starts_with("VICTORY_ONLINE_INDICATOR=")).unwrap_or_default();
+        write_whole(&session, &format!("VICTORY_ONLINE_SESSION=off\n{sign}\n"));
         println!("left the session. 6M stays in the game, doing nothing, until the game closes.");
         std::thread::sleep(Duration::from_millis(800));
         ExitCode::SUCCESS

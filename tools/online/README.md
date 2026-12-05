@@ -24,6 +24,7 @@ without any of it.
    | Host address | on the joining PCs: the host's address |
    | Port | any free UDP port from 1024 to 65535, typed; the same number everywhere (47600 unless you change it) |
    | Open to the internet | the host: 1 to let friends outside the home network in (see below) |
+   | Indicator | 1 (as it comes): a small sign at the top left corner of the game while a session is asked for; 0: none |
    | Player name | what the others see |
    | Session password | the same word for everyone; only those who have it get in |
 
@@ -200,6 +201,15 @@ to attach, so save first.
 Every player runs it, the host too. Do not use it on a game started with
 the built-in version: one of the two is enough, and the second is refused.
 
+While its part is in the game, the indicator says so at the top left
+corner of the game's window: "6M · on, no session" (grey dot), "6M ·
+joining…" (amber), "6M · hosting · 2 players" or "6M · in session · 3
+players" (green), what is wrong (red), and for a few seconds who joined
+or left. It is a small window of its own laid over the game's: it takes no
+clicks and no keys, follows the game's window, and is shown only while the
+game is the window in front. To have none, write `indicator=n` into
+`6m.txt` beside the app before starting it.
+
 Without a game, `tools/online/dev/standin.sh` tries the app from end to
 end on a stand-in for a running one, in a Wine prefix of its own: finding
 it, attaching while its threads run through the commands that change,
@@ -228,6 +238,21 @@ game.
 
 Whatever the system, every player needs their own copy of the game, the
 same build.
+
+## The indicator
+
+So that a player in the game can tell that it is on: a small sign at the
+top left corner of the game's window, there while a session is asked for
+(with the app: from the moment its part is in the game). It says where the
+session stands, with a dot for how it goes (green in a session, amber on
+the way in, red when something is wrong) and, for a few seconds, who
+joined or left. The menu's **Indicator** row (`VICTORY_ONLINE_INDICATOR`)
+turns it off and on without touching the session.
+
+It is drawn by a window of its own over the game's, the same way on every
+layer; the game does not draw it. It never becomes the active window and
+the mouse passes through it. A game in exclusive full screen on Windows
+would hide it.
 
 ## Tuning how the stand-ins move
 

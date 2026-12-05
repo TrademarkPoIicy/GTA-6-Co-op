@@ -7,7 +7,7 @@
 #   offscreen.sh start [VAR=value...]   back up the saves, start the display and the game
 #                                       (VICTORY_ONLINE=1, the test port 47611, keyboard as pad, muted)
 #   offscreen.sh keys <vk hex>[:ms]...  key presses into the game (0d Enter, 70 F1, 26/28 Up/Down)
-#   offscreen.sh shot <name>            a picture of the game's window: <work>/<name>.png
+#   offscreen.sh shot <name>            a picture of the off-screen desktop: <work>/<name>.png
 #   offscreen.sh log                    the game's output so far
 #   offscreen.sh stop                   end the game and the display, unload the mute sink
 #
@@ -27,13 +27,17 @@ case "${1:-}" in
       echo "a game is running: close it first"; exit 1
     fi
     "$game/tools/backup-saves.sh" || { echo "the saves were not backed up: not starting"; exit 1; }
-    ls /tmp/.X11-unix/ > "$work/x-before"
-    setsid dbus-run-session -- gnome-shell --headless --unsafe-mode --virtual-monitor 2560x1440 \
-      --wayland-display wl-xmem-online-dev > "$work/shell.log" 2>&1 &
+    # Its X display is the lowest one made from here on (a name may be one
+    # an earlier desktop left behind); its bus is kept for the pictures.
+    rm -f "$work/bus"
+    touch "$work/x-before"
+    sleep 0.1
+    setsid dbus-run-session -- sh -c 'echo "$DBUS_SESSION_BUS_ADDRESS" > "$1/bus"; exec gnome-shell --headless --unsafe-mode --virtual-monitor 2560x1440 --wayland-display wl-xmem-online-dev' sh "$work" \
+      > "$work/shell.log" 2>&1 &
     echo $! > "$work/shell.pid"
-    for _ in $(seq 20); do
-      new=$(ls /tmp/.X11-unix/ | grep -vxFf "$work/x-before" | sort -V | head -1)
-      [ -n "$new" ] && break
+    for _ in $(seq 40); do
+      new=$(find /tmp/.X11-unix -maxdepth 1 -name 'X*' -newer "$work/x-before" -printf '%f\n' 2> /dev/null | sort -V | head -1)
+      [ -n "$new" ] && [ -s "$work/bus" ] && break
       sleep 0.5
     done
     [ -n "${new:-}" ] || { echo "the off-screen display did not come up: $work/shell.log"; exit 1; }
@@ -53,12 +57,14 @@ case "${1:-}" in
     env -u WAYLAND_DISPLAY DISPLAY="$(display)" XAUTHORITY="$(auth)" "$WINE_BIN" "$work/keys.exe" "$@" 2> /dev/null
     ;;
   shot)
-    export DISPLAY="$(display)" XAUTHORITY="$(auth)"; unset WAYLAND_DISPLAY
-    id=$(xwininfo -root -tree 2> /dev/null | grep -i 'grand theft\|victory' | head -1 | awk '{print $1}')
-    [ -n "$id" ] || { echo "no game window"; exit 1; }
-    # Twice: the first picture is often a frame behind.
-    import -window "$id" "$work/${2:-shot}.png" 2> /dev/null
-    import -window "$id" -resize 1280x720 "$work/${2:-shot}.png" && echo "$work/${2:-shot}.png"
+    # The whole off-screen desktop as it is drawn: the game's window and
+    # what lies over it (the indicator). <name>-full.png is it at full size.
+    [ -s "$work/bus" ] || { echo "no off-screen desktop"; exit 1; }
+    out=$work/${2:-shot}
+    gdbus call --address "$(cat "$work/bus")" --dest org.gnome.Shell.Screenshot \
+      --object-path /org/gnome/Shell/Screenshot --method org.gnome.Shell.Screenshot.Screenshot \
+      false false "$out-full.png" > /dev/null || { echo "no picture"; exit 1; }
+    magick "$out-full.png" -resize 1280x720 "$out.png" && echo "$out.png"
     ;;
   log) cat "$work/game.log";;
   stop)
@@ -74,7 +80,7 @@ case "${1:-}" in
     [ -f "$work/shell.pid" ] && kill -TERM -- "-$(cat "$work/shell.pid")" 2> /dev/null
     sink=$(pactl list short modules 2> /dev/null | awk '/sink_name=victory_mute/{print $1}')
     [ -n "$sink" ] && pactl unload-module "$sink"
-    rm -f "$work/shell.pid" "$work/display"
+    rm -f "$work/shell.pid" "$work/display" "$work/bus"
     ;;
   *) sed -n '2,16p' "$0";;
 esac
