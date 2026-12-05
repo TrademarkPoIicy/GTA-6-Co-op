@@ -240,6 +240,11 @@ pub enum Message {
     /// The host's world as it is now (its clock, its weather): from the
     /// host's game to the server, and from the server to everyone else.
     World(WorldState),
+    /// A hit: damage one player's game saw done to another's stand-in.
+    /// From the game that saw it, `other` is the player hit; passed on to
+    /// that player, `other` is who dealt it. `seq` numbers the hits of the
+    /// one who dealt them: a hit is sent a few times and counted once.
+    Hit { other: u8, seq: u32, amount: u16 },
     /// A player asks what story the host shares.
     StoryAsk,
     /// The story the host shares: its id and size in bytes (0: none).
@@ -265,6 +270,7 @@ const PING: u8 = 8;
 const PONG: u8 = 9;
 const CHALLENGE: u8 = 10;
 const WORLD: u8 = 15;
+const HIT: u8 = 16;
 const STORY_ASK: u8 = 11;
 const STORY_IS: u8 = 12;
 const STORY_GET: u8 = 13;
@@ -473,6 +479,12 @@ impl Message {
                 w.f32(world.weather_mix);
                 WORLD
             }
+            Message::Hit { other, seq, amount } => {
+                w.u8(*other);
+                w.u32(*seq);
+                w.u16(*amount);
+                HIT
+            }
             Message::StoryAsk => STORY_ASK,
             Message::StoryIs { id, size } => {
                 w.0.extend(id);
@@ -574,6 +586,11 @@ impl Message {
                 }
                 Message::World(world)
             }
+            HIT => Message::Hit {
+                other: r.u8()?,
+                seq: r.u32()?,
+                amount: r.u16()?,
+            },
             STORY_ASK => Message::StoryAsk,
             STORY_IS => Message::StoryIs {
                 id: r.take()?,
@@ -619,6 +636,7 @@ mod tests {
             weather_mix: 0.25,
         };
         round(Message::World(world));
+        round(Message::Hit { other: 3, seq: 0xfff0_0001, amount: 34 });
         let (kind, mut body) = Message::World(world).encode();
         body[0] = 24;
         assert_eq!(Message::decode(kind, &body), None);

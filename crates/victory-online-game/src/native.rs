@@ -173,6 +173,13 @@ natives! {
     GetClockHours = 0x3d4e_6e66_37d3_0df7 @ 0x3cd_0e10;
     GetClockMinutes = 0x47dc_2440_b1e9_ddce @ 0x3cd_0e60;
     SetClockTime = 0x04d2_1127_c5ad_3a60 @ 0x3cd_69a0;
+    BlipAddForCoords = 0x0969_2ffd_aab2_62ac @ 0x44b_bfe0;
+    SetBlipCoords = 0x1dc2_b631_b009_8b0a @ 0x44c_28c0;
+    RemoveBlip = 0xb855_5ab5_0d3c_3625 @ 0x44c_2080;
+    DoesBlipExist = 0xbf7f_4c4e_327d_05e8 @ 0x44b_db20;
+    SetEntityHealth = 0x7420_54ea_53d8_9812 @ 0x3c1_3be0;
+    HasEntityBeenDamagedByEntity = 0xeebc_5379_8491_8413 @ 0x3c0_d1a0;
+    ClearEntityLastDamageEntity = 0xb231_02f0_44e6_5382 @ 0x3c0_63a0;
     HasCollisionLoadedAroundEntity = 0xad46_30a3_414e_9ff6 @ 0x3c0_ce60;
     GetGroundZAndNormalFor3dCoord = 0x9ce6_1954_d5d6_3565 @ 0x3e8_5910;
     GetClockSeconds = 0x9d4a_0f7f_49ef_e541 @ 0x3cd_0f00;
@@ -181,7 +188,7 @@ natives! {
     GetScreenCoordFromWorldCoord = 0x3374_f139_34af_2850 @ 0x3c0_c570;
 }
 
-static HANDLERS: [AtomicUsize; 64] = [const { AtomicUsize::new(0) }; 64];
+static HANDLERS: [AtomicUsize; 96] = [const { AtomicUsize::new(0) }; 96];
 const _: () = assert!(NATIVES.len() <= HANDLERS.len());
 
 /// Whether `code`, a function's first bytes, is the script command handler

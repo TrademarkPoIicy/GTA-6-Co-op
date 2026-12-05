@@ -22,6 +22,10 @@
 //!   some frames later, and nothing hands it back: it is found among the
 //!   world's vehicles (the pool at +0xabbe8c8: records of 0x100 bytes, a
 //!   slot in use when its word has all the mask's bits).
+//! - +0x4f61e80 writes the number of the script that runs now. A script
+//!   command that makes something for a script (a map blip) hands it to
+//!   that script's own keeper of such things (+0xa54d90): another script
+//!   does not know it, and it goes when its script ends.
 //! - The script lock (+0xaad44e0, entered at +0x4b40, left at +0x4d9dab0)
 //!   is held around each of these, as the script commands that do the same
 //!   hold it.
@@ -63,6 +67,7 @@ sites! {
     ApplyOutfit = 0x279_7ae0, [0x56, 0x57, 0x48, 0x81, 0xec, 0x98, 0x00, 0x00, 0x00, 0x4d, 0x89, 0xca, 0x45, 0x89, 0xc3];
     VehicleRequest = 0x4ab_e250, [0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x81, 0xec, 0x68, 0x08, 0x00, 0x00];
     ResolvePed = 0x526_e340, [0x56, 0x48, 0x83, 0xec, 0x20, 0xe8];
+    ScriptNow = 0x4f6_1e80, [0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x30, 0x48, 0x8d, 0x7c, 0x24, 0x2c];
     LockEnter = 0x4b40, [0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x28, 0x8b, 0x69, 0x1c];
     LockLeave = 0x4d9_dab0, [0x48, 0x8b, 0x01, 0xff, 0x49, 0x10, 0x75, 0x2a];
 }
@@ -146,6 +151,23 @@ pub(crate) fn can_people() -> bool {
         Site::LockEnter,
         Site::LockLeave,
     ])
+}
+
+/// The script whose command the layer rides on now, by its number: what a
+/// script command makes for a script (a map blip) is that script's, known
+/// only to it and gone with it. `None` if it cannot be told.
+///
+/// # Safety
+/// On a thread of the title's scripts.
+pub(crate) unsafe fn script_now() -> Option<u32> {
+    if !has(Site::ScriptNow) {
+        return None;
+    }
+    let mut number = 0u32;
+    // SAFETY: the title's own function for it (+0x4f61e80 writes the
+    // number of the script that runs to where it is told).
+    unsafe { at::<unsafe extern "system" fn(*mut u32)>(Site::ScriptNow)(&raw mut number) };
+    (number != 0).then_some(number)
 }
 
 /// Whether vehicles can be asked for in this build.

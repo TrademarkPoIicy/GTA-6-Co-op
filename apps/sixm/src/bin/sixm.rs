@@ -355,6 +355,13 @@ mod app {
         if !named.is_empty() {
             session.push_str(&format!("VICTORY_ONLINE_SAVES={named}\n"));
         }
+        // The others on the map, and fighting between players: on unless
+        // `map=n` / `fight=n` is written into the kept answers (6m.txt).
+        session.push_str(&format!(
+            "VICTORY_ONLINE_MAP={}\nVICTORY_ONLINE_FIGHT={}\n",
+            u8::from(or("map", "y") != "n"),
+            u8::from(or("fight", "y") != "n")
+        ));
         // Joined, the player starts beside the host: unless `beside=n` is
         // written into the kept answers (6m.txt).
         session.push_str(&format!(

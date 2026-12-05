@@ -358,6 +358,16 @@ struct Avatar {
     seated: bool,
     walk: Option<Walk>,
     told_ms: f64,
+    /// Fighting: whether the stand-in can be hurt here now; its health as
+    /// last read; the most health it takes (learnt when it would not take
+    /// more); when its health was last set to the player's; since when it
+    /// lies dead here though the player lives; whether the player was dead.
+    hurtable: bool,
+    health: Option<i32>,
+    health_cap: Option<i32>,
+    health_set_ms: f64,
+    dead_here_ms: Option<f64>,
+    was_dead: bool,
 }
 
 /// A vehicle here that one of the players drives: where a passenger's
@@ -381,6 +391,119 @@ impl Avatar {
             seated: false,
             walk: None,
             told_ms: f64::MIN,
+            hurtable: false,
+            health: None,
+            health_cap: None,
+            health_set_ms: f64::MIN,
+            dead_here_ms: None,
+            was_dead: false,
+        }
+    }
+
+    /// Fighting between players, for this stand-in. What this game's
+    /// player does to it (shoots it, hits it, runs it over) is told to its
+    /// player's game as damage; what else befalls it here (this world's
+    /// traffic, a fall) is not, and is mended. Its health is kept at its
+    /// player's own: the player's game alone decides whether they die.
+    /// Whether the stand-in is dead (and is not to be moved). `me` is this
+    /// game's own player.
+    unsafe fn fight(&mut self, id: Entity, me: Entity, state: &PlayerState, now: f64) -> bool {
+        // SAFETY (whole body): as `update`.
+        unsafe {
+            let wanted = victory_online::fight_wanted();
+            if wanted != self.hurtable {
+                call(Native::SetEntityInvincible, Args::new().entity(id).flag(!wanted));
+                self.hurtable = wanted;
+                self.health = None;
+            }
+            if !wanted {
+                return false;
+            }
+            let set_health = |health: i32| {
+                call(
+                    Native::SetEntityHealth,
+                    Args::new()
+                        .entity(id)
+                        .int(health)
+                        .entity([0, 0])
+                        .flag(false)
+                        .flag(false),
+                );
+            };
+            let dead_here = asks(Native::IsEntityDead, id);
+            if state.has(flag::DEAD) {
+                // The player died: so does the stand-in, and it lies there
+                // until they live again.
+                if !dead_here {
+                    set_health(0);
+                }
+                self.was_dead = true;
+                self.health = None;
+                self.dead_here_ms = None;
+                return true;
+            }
+            if dead_here {
+                // Killed here by this game's player: all the health it had
+                // is the hit (their game says whether that kills them).
+                if let Some(before) = self.health.take()
+                    && before > 0
+                    && call(
+                        Native::HasEntityBeenDamagedByEntity,
+                        Args::new().entity(id).entity(me).flag(true).flag(true),
+                    )
+                    .is_some_and(|r| r[0] & 1 != 0)
+                {
+                    let amount = before.min(i32::from(u16::MAX)) as u16;
+                    victory_online::add_hit(self.player, amount);
+                    tracing::info!(player = %self.name, amount, "online: this player struck them down");
+                }
+                // The player lives (again, or still: what killed the
+                // stand-in here did not kill them): the stand-in is made
+                // anew.
+                let since = *self.dead_here_ms.get_or_insert(now);
+                if self.was_dead || now - since > STAND_IN_BACK_MS {
+                    self.remove();
+                    self.was_dead = false;
+                    self.dead_here_ms = None;
+                    self.health = None;
+                }
+                return true;
+            }
+            self.was_dead = false;
+            self.dead_here_ms = None;
+            let Some(here) = call(Native::GetEntityHealth, Args::new().entity(id)).map(|r| r[0] as i32) else {
+                return false;
+            };
+            // Less than at the last look: it was hurt here. By this game's
+            // player (themselves, or what they drive), it counts.
+            if let Some(before) = self.health
+                && here < before
+            {
+                let by_me = call(
+                    Native::HasEntityBeenDamagedByEntity,
+                    Args::new().entity(id).entity(me).flag(true).flag(true),
+                )
+                .is_some_and(|r| r[0] & 1 != 0);
+                if by_me {
+                    let amount = (before - here).min(i32::from(u16::MAX)) as u16;
+                    victory_online::add_hit(self.player, amount);
+                    call(Native::ClearEntityLastDamageEntity, Args::new().entity(id));
+                    tracing::info!(player = %self.name, amount, "online: this player hurt them");
+                }
+            }
+            self.health = Some(here);
+            // Kept at the player's own health (as far as a stand-in takes).
+            let theirs = i32::from(state.health).min(self.health_cap.unwrap_or(i32::MAX));
+            if theirs > 0 && theirs != here && now - self.health_set_ms >= HEALTH_SET_EVERY_MS {
+                self.health_set_ms = now;
+                set_health(theirs);
+                let after = call(Native::GetEntityHealth, Args::new().entity(id)).map_or(theirs, |r| r[0] as i32);
+                if after < theirs {
+                    self.health_cap = Some(after);
+                }
+                self.health = Some(after);
+            }
+            false
         }
     }
 
@@ -436,7 +559,7 @@ impl Avatar {
     }
 
     /// One step: makes what is not made yet, moves what is.
-    unsafe fn update(&mut self, view: &View, now: f64, seats: &[Seatable], tune: &Tune) {
+    unsafe fn update(&mut self, view: &View, me: Entity, now: f64, seats: &[Seatable], tune: &Tune) {
         let state = &view.state;
         // SAFETY (whole body): on the script thread; entities are touched
         // only while the title says they are there.
@@ -476,6 +599,10 @@ impl Avatar {
                                 self.stage = Stage::Here { ped, id };
                                 self.walk = None;
                                 self.seated = false;
+                                // Made so that nothing hurts it: fighting,
+                                // if it is on, changes that at the next step.
+                                self.hurtable = false;
+                                self.health = None;
                             }
                             None => {
                                 tracing::warn!(player = %self.name, "online: the game did not make their character");
@@ -500,6 +627,9 @@ impl Avatar {
                         self.hold.release();
                         self.stage = Stage::None;
                         self.seated = false;
+                        return;
+                    }
+                    if self.fight(id, me, state, now) {
                         return;
                     }
                     if state.has(flag::IN_VEHICLE) {
@@ -745,6 +875,8 @@ struct World {
     sampled_ms: f64,
     /// Joined: where the putting of the player beside the host stands.
     beside: Beside,
+    /// The others' blips on the map.
+    map: OnMap,
     /// When the world's clock and weather were last told or followed.
     world_ms: f64,
     /// Joined: the weather is held at the host's (to be let go at the end).
@@ -764,6 +896,16 @@ static WORLD: Mutex<World> = Mutex::new(World {
     avatars: Vec::new(),
     sampled_ms: f64::MIN,
     beside: Beside::NotYet { since_ms: f64::MIN },
+    map: OnMap {
+        keeper: None,
+        keeper_ms: f64::MIN,
+        ridden: Vec::new(),
+        choosing_ms: f64::MIN,
+        style: None,
+        tried_ms: f64::MIN,
+        blips: Vec::new(),
+        moved_ms: f64::MIN,
+    },
     world_ms: f64::MIN,
     weather_held: false,
     was: None,
@@ -897,6 +1039,223 @@ unsafe fn sample(world: &mut World, me: Entity, now: f64) -> Option<PlayerState>
             None => world.car_was = None,
         }
         Some(state)
+    }
+}
+
+/// A stand-in that lies dead here while its player lives is made anew
+/// after this long.
+const STAND_IN_BACK_MS: f64 = 2_500.0;
+/// A stand-in's health is set to its player's at most this often.
+const HEALTH_SET_EVERY_MS: f64 = 400.0;
+
+/// The name-hash the title knows its named things by (blip styles among
+/// them): of the name in small letters.
+const fn name_hash(name: &str) -> u32 {
+    let bytes = name.as_bytes();
+    let mut hash = 0u32;
+    let mut i = 0;
+    while i < bytes.len() {
+        hash = hash.wrapping_add(bytes[i].to_ascii_lowercase() as u32);
+        hash = hash.wrapping_add(hash << 10);
+        hash ^= hash >> 6;
+        i += 1;
+    }
+    hash = hash.wrapping_add(hash << 3);
+    hash ^= hash >> 11;
+    hash.wrapping_add(hash << 15)
+}
+
+/// The blip styles tried for the other players, the liked ones first. Which
+/// of them this build has is found by trying (a style it has not makes no
+/// blip); the last is one the title's own code makes blips of, so it is
+/// there.
+const BLIP_STYLES: [(&str, u32); 14] = {
+    const NAMES: [&str; 14] = [
+        "BLIP_STYLE_FRIENDLY",
+        "BLIP_STYLE_FRIEND",
+        "BLIP_STYLE_OTHER_PLAYER",
+        "BLIP_STYLE_MP_PLAYER",
+        "BLIP_STYLE_PLAYER",
+        "BLIP_STYLE_COMPANION",
+        "BLIP_STYLE_ALLY",
+        "BLIP_STYLE_NEUTRAL",
+        "BLIP_STYLE_OBJECTIVE",
+        "BLIP_STYLE_ENEMY",
+        "BLIP_STYLE_DEBUG_GREEN",
+        "BLIP_STYLE_DEBUG_BLUE",
+        "BLIP_STYLE_DEBUG_YELLOW",
+        "BLIP_STYLE_DEBUG_PINK",
+    ];
+    let mut out = [("", 0u32); 14];
+    let mut i = 0;
+    while i < NAMES.len() {
+        out[i] = (NAMES[i], name_hash(NAMES[i]));
+        i += 1;
+    }
+    out
+};
+// The two styles the title's own code names, as it names them.
+const _: () = assert!(name_hash("BLIP_STYLE_DEBUG_PINK") == 0x9a7f_b0bf && name_hash("BLIP_STYLE_NORTH") == 0xa41c_8e01);
+
+/// The other players on the map: a blip each, kept where they are. A blip
+/// made by a script command is the keeping of the script that ran when it
+/// was made (known to that script only, gone when it ends), so one script
+/// is chosen, the one the layer rides on most, and blips are made, moved
+/// and taken away only while riding on it.
+struct OnMap {
+    /// The script that keeps the blips, and when the layer last rode on it.
+    keeper: Option<u32>,
+    keeper_ms: f64,
+    /// While choosing: how often each script was ridden on, and since when.
+    ridden: Vec<(u32, u32)>,
+    choosing_ms: f64,
+    /// The style that made a blip; when the styles were last all tried in vain.
+    style: Option<u32>,
+    tried_ms: f64,
+    /// (player, blip).
+    blips: Vec<(u8, i32)>,
+    moved_ms: f64,
+}
+
+/// The keeper is chosen from this long of riding; one not ridden on for
+/// this long has ended (and its blips with it), and another is chosen.
+const KEEPER_CHOICE_MS: f64 = 3_000.0;
+const KEEPER_GONE_MS: f64 = 20_000.0;
+/// Blips are moved this often; styles found wanting are tried again after
+/// this long.
+const BLIPS_EVERY_MS: f64 = 250.0;
+const STYLES_AGAIN_MS: f64 = 60_000.0;
+
+/// Takes a blip away (on its keeper's script).
+unsafe fn remove_blip(blip: i32) {
+    let mut handle = blip as u32 as u64;
+    // SAFETY: a command of the title, on its script thread; it reads the
+    // blip's number from where it is told and writes 0 there.
+    unsafe { call(Native::RemoveBlip, Args::new().cell(&raw mut handle as u64)) };
+}
+
+/// Makes a blip at `at` (on its keeper's script), of the style found to
+/// work, finding one first.
+unsafe fn add_blip(map: &mut OnMap, at: Vec3, now: f64) -> Option<i32> {
+    // SAFETY (whole body): commands of the title, on its script thread.
+    unsafe {
+        let make = |style: u32| -> Option<i32> {
+            let blip = call(Native::BlipAddForCoords, Args::new().cell(u64::from(style)).vector(at))?[0] as i32;
+            if blip == 0 {
+                return None;
+            }
+            if call(Native::DoesBlipExist, Args::new().int(blip)).is_some_and(|r| r[0] & 1 != 0) {
+                Some(blip)
+            } else {
+                // A number with no blip behind it: given back.
+                remove_blip(blip);
+                None
+            }
+        };
+        if let Some(style) = map.style {
+            return make(style);
+        }
+        if now - map.tried_ms < STYLES_AGAIN_MS {
+            return None;
+        }
+        for (name, style) in BLIP_STYLES {
+            if let Some(blip) = make(style) {
+                tracing::info!(style = name, "online: the other players are on the map");
+                map.style = Some(style);
+                return Some(blip);
+            }
+        }
+        map.tried_ms = now;
+        tracing::warn!("online: no blip style this build has was found: the others are not on the map");
+        None
+    }
+}
+
+/// Keeps a blip on the map where each of the others is; with `views` empty
+/// (or the setting off) takes them away.
+///
+/// # Safety
+/// On the title's script thread.
+unsafe fn show_on_map(map: &mut OnMap, views: &[View], now: f64) {
+    // SAFETY (whole body): commands of the title, on its script thread.
+    unsafe {
+        let wanted = victory_online::map_wanted();
+        if !wanted && map.blips.is_empty() {
+            return;
+        }
+        let Some(script) = engine::script_now() else {
+            return;
+        };
+        match map.keeper {
+            None => {
+                if map.choosing_ms == f64::MIN {
+                    map.choosing_ms = now;
+                    map.ridden.clear();
+                }
+                match map.ridden.iter_mut().find(|(s, _)| *s == script) {
+                    Some((_, times)) => *times += 1,
+                    None => map.ridden.push((script, 1)),
+                }
+                if now - map.choosing_ms < KEEPER_CHOICE_MS {
+                    return;
+                }
+                let keeper = map.ridden.iter().max_by_key(|(_, times)| *times).map(|(s, _)| *s);
+                map.keeper = keeper;
+                map.keeper_ms = now;
+                map.choosing_ms = f64::MIN;
+                // What an earlier keeper kept went with it.
+                map.blips.clear();
+                if keeper != Some(script) {
+                    return;
+                }
+            }
+            Some(keeper) if keeper != script => {
+                if now - map.keeper_ms > KEEPER_GONE_MS {
+                    map.keeper = None;
+                }
+                return;
+            }
+            Some(_) => map.keeper_ms = now,
+        }
+        // On the keeper's script from here on.
+        let shown = |player: u8| wanted && views.iter().any(|v| v.id == player);
+        for (player, blip) in &map.blips {
+            if !shown(*player) {
+                remove_blip(*blip);
+            }
+        }
+        map.blips.retain(|(player, _)| shown(*player));
+        if !wanted || now - map.moved_ms < BLIPS_EVERY_MS {
+            return;
+        }
+        map.moved_ms = now;
+        for view in views {
+            let at = if view.state.has(flag::IN_VEHICLE) {
+                view.state.vehicle.position
+            } else {
+                view.state.position
+            };
+            let known = map.blips.iter().position(|(player, _)| *player == view.id);
+            let there = known.is_some_and(|i| {
+                call(Native::DoesBlipExist, Args::new().int(map.blips[i].1)).is_some_and(|r| r[0] & 1 != 0)
+            });
+            match (known, there) {
+                (Some(i), true) => {
+                    call(Native::SetBlipCoords, Args::new().int(map.blips[i].1).vector(at));
+                }
+                (Some(i), false) => match add_blip(map, at, now) {
+                    Some(blip) => map.blips[i].1 = blip,
+                    None => {
+                        map.blips.remove(i);
+                    }
+                },
+                (None, _) => {
+                    if let Some(blip) = add_blip(map, at, now) {
+                        map.blips.push((view.id, blip));
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1166,6 +1525,11 @@ pub(super) unsafe fn tick() {
             }
             world.avatars.clear();
             let_weather_go(world);
+            // No session: the others' blips go (when the layer next rides
+            // on the script that keeps them).
+            if !world.map.blips.is_empty() {
+                show_on_map(&mut world.map, &[], victory_online::clock_ms());
+            }
             // The next session starts beside its host anew.
             if let Beside::Held { .. } = world.beside
                 && let Some(me) = call(Native::PlayerPedId, Args::new()).and_then(entity_of)
@@ -1198,7 +1562,28 @@ pub(super) unsafe fn tick() {
             }
         }
         let views = victory_online::views();
+        show_on_map(&mut world.map, &views, now);
         go_beside_the_host(world, me, mine.as_ref(), &views, now);
+        // What the others' games saw done to this player's stand-in is done
+        // to the player here.
+        let hits = victory_online::take_hits();
+        if !hits.is_empty() && victory_online::fight_wanted() {
+            let total: i32 = hits.iter().map(|(_, amount)| i32::from(*amount)).sum();
+            if let Some(health) = call(Native::GetEntityHealth, Args::new().entity(me)).map(|r| r[0] as i32)
+                && health > 0
+            {
+                call(
+                    Native::SetEntityHealth,
+                    Args::new()
+                        .entity(me)
+                        .int((health - total).max(0))
+                        .entity([0, 0])
+                        .flag(false)
+                        .flag(false),
+                );
+                tracing::info!(by = %hits[0].0, amount = total, left = (health - total).max(0), "online: the player was hurt by another player");
+            }
+        }
         // Who left, or is not shown any more.
         world.avatars.retain_mut(|avatar| {
             let stays = views.iter().any(|v| v.id == avatar.player);
@@ -1235,7 +1620,7 @@ pub(super) unsafe fn tick() {
         for view in &views {
             if let Some(avatar) = world.avatars.iter_mut().find(|a| a.player == view.id) {
                 avatar.name.clone_from(&view.name);
-                avatar.update(view, now, &seats, &tune);
+                avatar.update(view, me, now, &seats, &tune);
             }
         }
     }

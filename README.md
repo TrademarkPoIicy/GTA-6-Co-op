@@ -41,8 +41,12 @@ Each player keeps their own settings. (The saves change only while the
 game is closed, so that a running game never saves one story over the
 other.)
 
-**Beside the host.** A player who joins is put about 5 m beside the host at
-the start of the session (not yet tried in a real game).
+**Together in the world.** A player who joins is put about 5 m beside the
+host at the start of the session. Each of the others has a blip on the
+game's map and radar. Players can fight: what you do to another player's
+character (shoot, hit, run over) hurts that player in their own game and
+can kill them. All three are new and not yet tried in a real game; each
+has a switch (see the how-to).
 
 **The host's clock and weather.** While playing, everyone's game is kept at
 the host's time of day and weather: the host's game tells them once a

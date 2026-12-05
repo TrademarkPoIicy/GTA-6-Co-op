@@ -57,6 +57,8 @@ what they ask for takes effect at once, without a restart. See
 | `VICTORY_ONLINE_INDICATOR` | `1` | The sign at the top left corner of the game while a session is asked for: where it stands, a dot for how it goes, who joined or left. `0`: none |
 | `VICTORY_ONLINE_CLOCK` | `1` | One clock and weather for everyone in a session, the host's: a host's game tells its time of day and weather, a joined game is set to them. `0`: each game keeps its own |
 | `VICTORY_ONLINE_BESIDE` | `1` | Joining a session, the player is put about 5 m beside the host once, at the start (not when near already, or in a vehicle). `0`: stays where they are |
+| `VICTORY_ONLINE_MAP` | `1` | The other players on the game's map and radar, a blip each. `0`: none |
+| `VICTORY_ONLINE_FIGHT` | `1` | Fighting between players: what a player does to another's character hurts that player in their own game and can kill them. `0`: characters of others cannot be hurt in this game, and nothing done elsewhere hurts this player |
 | `VICTORY_ONLINE_NAME` | `VICTORY_GAMERTAG`, else `Player` | The name the others see |
 | `VICTORY_ONLINE_KEY` | unset | The session password, the same for everyone; only its holders can join |
 | `VICTORY_ONLINE_DEBUG` | unset | A port on this machine only that runs test lines on the title's script thread (for work on xmem online) |

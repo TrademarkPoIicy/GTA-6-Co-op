@@ -199,6 +199,11 @@ struct Fetching {
     heard_ms: f64,
 }
 
+/// A hit is sent this many times, this far apart: one that is lost on the
+/// way does not go unfelt.
+const HIT_SENDS: u8 = 5;
+const HIT_EVERY_MS: f64 = 120.0;
+
 /// The host is asked what it shares this often while that is not known,
 /// and this often afterwards (a save made later is another story).
 const STORY_ASK_EVERY_MS: f64 = 1_000.0;
@@ -233,6 +238,14 @@ pub struct Client {
     sent_ms: f64,
     ping_sent_ms: f64,
     heard_ms: f64,
+    /// Hits this player's game dealt, on their way out: (the player hit,
+    /// the hit's number, the damage, times sent, when last).
+    hits_out: Vec<(u8, u32, u16, u8, f64)>,
+    hit_seq: u32,
+    /// Hits taken: which of each player's were counted already, and the
+    /// damage not yet handed to the game: (who dealt it, how much).
+    hits_seen: Vec<(u8, Window)>,
+    damage: Vec<(u8, u16)>,
     /// The host's world as last told, and when (this player's clock).
     pub world: Option<(WorldState, f64)>,
     /// The host's story: whether it is wanted, the one the player has
@@ -281,6 +294,14 @@ impl Client {
             sent_ms: f64::MIN,
             ping_sent_ms: f64::MIN,
             heard_ms: f64::MIN,
+            hits_out: Vec::new(),
+            // Numbered from the clock: a game started again numbers its
+            // hits above those of before.
+            hit_seq: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(1, |d| (d.as_millis() & 0xffff_ffff) as u32),
+            hits_seen: Vec::new(),
+            damage: Vec::new(),
             world: None,
             story_wanted: false,
             story_have: None,
@@ -288,6 +309,38 @@ impl Client {
             fetching: None,
             story_asked_ms: f64::MIN,
         })
+    }
+
+    /// This player's game saw `amount` of damage done to the stand-in of
+    /// player `to`: told to that player's game.
+    pub fn hit(&mut self, to: u8, amount: u16) {
+        if amount == 0 || self.phase != Phase::Joined || self.hits_out.len() >= 256 {
+            return;
+        }
+        self.hit_seq = self.hit_seq.wrapping_add(1);
+        self.hits_out.push((to, self.hit_seq, amount, 0, f64::MIN));
+    }
+
+    /// The damage other players' games dealt this player since last asked:
+    /// (who dealt it, how much).
+    pub fn take_damage(&mut self) -> Vec<(u8, u16)> {
+        std::mem::take(&mut self.damage)
+    }
+
+    /// Hits on their way out: each is sent [`HIT_SENDS`] times.
+    fn hits_turn(&mut self, now_ms: f64) {
+        let mut due = Vec::new();
+        for hit in &mut self.hits_out {
+            if now_ms - hit.4 >= HIT_EVERY_MS {
+                hit.3 += 1;
+                hit.4 = now_ms;
+                due.push((hit.0, hit.1, hit.2));
+            }
+        }
+        self.hits_out.retain(|hit| hit.3 < HIT_SENDS);
+        for (other, seq, amount) in due {
+            self.send(&Message::Hit { other, seq, amount });
+        }
     }
 
     /// Tells the session this game's world (the host's game does).
@@ -483,6 +536,7 @@ impl Client {
                     self.ping_sent_ms = now_ms;
                     self.send(&Message::Ping(now_ms as u32));
                 }
+                self.hits_turn(now_ms);
                 self.story_turn(now_ms);
             }
         }
@@ -531,6 +585,7 @@ impl Client {
             Message::Roster(members) if self.server_run.is_some() => {
                 self.remotes
                     .retain(|r| members.iter().any(|m| m.id == r.id));
+                self.hits_seen.retain(|(from, _)| members.iter().any(|m| m.id == *from));
                 self.roster = members;
             }
             Message::Peers(peers) if self.server_run.is_some() => {
@@ -555,6 +610,18 @@ impl Client {
                 }
             }
             Message::World(world) if self.server_run.is_some() => self.world = Some((world, now_ms)),
+            Message::Hit { other, seq, amount } if self.server_run.is_some() => {
+                let at = match self.hits_seen.iter().position(|(from, _)| *from == other) {
+                    Some(at) => at,
+                    None => {
+                        self.hits_seen.push((other, Window::default()));
+                        self.hits_seen.len() - 1
+                    }
+                };
+                if self.hits_seen[at].1.take(seq) && self.damage.len() < 1024 {
+                    self.damage.push((other, amount));
+                }
+            }
             Message::StoryIs { id, size } if self.server_run.is_some() => self.story_is(id, size, now_ms),
             Message::StoryPart { id, index, bytes } if self.server_run.is_some() => {
                 self.story_part(id, index, &bytes, now_ms);

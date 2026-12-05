@@ -61,6 +61,15 @@ pub struct Settings {
     /// on unless 0). Host: the game's clock and weather are told to the
     /// session. Join: this game is set to them.
     pub clock: bool,
+    /// The other players on the game's map (`VICTORY_ONLINE_MAP`; on
+    /// unless 0).
+    pub map: bool,
+    /// Fighting between players (`VICTORY_ONLINE_FIGHT`; on unless 0): the
+    /// others' stand-ins can be hurt here, which hurts those players; and
+    /// what their games see done to this player's stand-in hurts this
+    /// player. Off: stand-ins here cannot be hurt, and nothing done
+    /// elsewhere hurts this player.
+    pub fight: bool,
     /// Join: at the start of the session the player is put beside the host
     /// (`VICTORY_ONLINE_BESIDE`; on unless 0).
     pub beside: bool,
@@ -103,6 +112,8 @@ impl Default for Settings {
             test: false,
             indicator: true,
             clock: true,
+            map: true,
+            fight: true,
             beside: true,
             story: false,
             saves: String::new(),
@@ -135,6 +146,8 @@ impl Settings {
             test: text("VICTORY_ONLINE_TEST").as_deref() == Some("1"),
             indicator: text("VICTORY_ONLINE_INDICATOR").as_deref() != Some("0"),
             clock: text("VICTORY_ONLINE_CLOCK").as_deref() != Some("0"),
+            map: text("VICTORY_ONLINE_MAP").as_deref() != Some("0"),
+            fight: text("VICTORY_ONLINE_FIGHT").as_deref() != Some("0"),
             beside: text("VICTORY_ONLINE_BESIDE").as_deref() != Some("0"),
             story: text("VICTORY_ONLINE_STORY").as_deref() == Some("1"),
             saves: text("VICTORY_ONLINE_SAVES").unwrap_or_default(),
@@ -799,6 +812,48 @@ pub fn world_part() -> WorldPart {
     }
 }
 
+/// Whether the others are to be shown on the game's map.
+pub fn map_wanted() -> bool {
+    lock(&LAST).as_ref().is_some_and(|s| s.mode != Mode::Off && s.map)
+}
+
+/// Whether players can hurt each other, as this player has it set.
+pub fn fight_wanted() -> bool {
+    lock(&LAST).as_ref().is_some_and(|s| s.mode != Mode::Off && s.fight)
+}
+
+/// This game saw `amount` of damage done to the stand-in of player `to`.
+pub fn add_hit(to: u8, amount: u16) {
+    if let Some(session) = lock(&SESSION).as_ref()
+        && let Some(client) = lock(&session.shared).client.as_mut()
+    {
+        client.hit(to, amount);
+    }
+}
+
+/// The damage other players' games dealt this player since last asked:
+/// (who dealt it, how much).
+pub fn take_hits() -> Vec<(String, u16)> {
+    let Some(session) = lock(&SESSION).as_ref().map(|s| Arc::clone(&s.shared)) else {
+        return Vec::new();
+    };
+    let mut shared = lock(&session);
+    let Some(client) = shared.client.as_mut() else {
+        return Vec::new();
+    };
+    let hits = client.take_damage();
+    hits.into_iter()
+        .map(|(from, amount)| {
+            let name = client
+                .roster
+                .iter()
+                .find(|m| m.id == from)
+                .map_or_else(|| format!("Player {}", from + 1), |m| m.name.clone());
+            (name, amount)
+        })
+        .collect()
+}
+
 /// Whether the game is to put its player beside the host at the start of
 /// the session: joined (not hosting), and the setting is on.
 pub fn beside_the_host() -> bool {
@@ -918,6 +973,8 @@ mod tests {
                 test: false,
                 indicator: true,
                 clock: true,
+                map: true,
+                fight: true,
                 beside: true,
                 story: false,
                 saves: String::new(),

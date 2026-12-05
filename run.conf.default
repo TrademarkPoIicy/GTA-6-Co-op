@@ -48,6 +48,20 @@ VICTORY_ONLINE_INTERNET=
 # label: Test players
 VICTORY_ONLINE_TEST=
 
+# The other players on the game's map and radar: a blip each, where they
+# are. 0: none.
+# choices: 1|0
+# label: Players on the map
+VICTORY_ONLINE_MAP=1
+
+# Fighting between players: what you do to another player's character
+# (shoot, hit, run over) hurts that player in their own game and can kill
+# them, and the same the other way. 0: nobody's character can be hurt in your
+# game, and nothing done in theirs hurts you.
+# choices: 1|0
+# label: Fighting between players
+VICTORY_ONLINE_FIGHT=1
+
 # When you join someone's session, your character is put beside the host
 # (about 5 m away) once, at the start, unless you are near them already or in
 # a vehicle. 0: you stay where you are.

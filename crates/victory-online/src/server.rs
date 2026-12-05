@@ -244,6 +244,11 @@ impl Server {
                     self.send(addr, &Message::World(world));
                 }
             }
+            Message::Hit { other, seq, amount } => {
+                if let Some(to) = self.clients.iter().find(|c| c.id == other && c.id != id).map(|c| c.addr) {
+                    self.send(to, &Message::Hit { other: id, seq, amount });
+                }
+            }
             Message::StoryAsk => {
                 let story = self.story.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let answer = match story {

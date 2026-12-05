@@ -24,6 +24,8 @@ without any of it.
    | Host address | on the joining PCs: the host's address |
    | Port | any free UDP port from 1024 to 65535, typed; the same number everywhere (47600 unless you change it) |
    | Open to the internet | the host: 1 to let friends outside the home network in (see below) |
+   | Players on the map | 1 (as it comes): each of the others has a blip on your map; 0: none |
+   | Fighting between players | 1 (as it comes): players can hurt and kill each other; 0: not in your game, and not you |
    | Start beside the host | 1 (as it comes): joining, you are put about 5 m beside the host once; 0: you stay where you are |
    | Host's clock and weather | 1 (as it comes): everyone's game is kept at the host's time of day and weather; 0: each keeps its own |
    | Indicator | 1 (as it comes): a small sign at the top left corner of the game while a session is asked for; 0: none |
@@ -287,6 +289,42 @@ This is the first step of bringing the worlds together. It has been tried
 on stand-in games, not yet in a real one. After it, each game still runs
 its own world from that save on: what one player does in a mission does
 not yet happen in the other's.
+
+## The others on the map
+
+Each of the other players has a blip on the game's map and radar, kept
+where they are (on foot or in a vehicle), whether or not they are near
+enough to be seen. `VICTORY_ONLINE_MAP=0` (the menu's "Players on the map"
+row; `map=n` in the app's `6m.txt`) takes them away.
+
+How it is done, for whoever works on it: the title makes blips for the
+script that asks, keeps them with that script and takes them away when it
+ends, so the game side picks one script (the one whose commands it rides
+on most), and makes, moves and removes blips only while riding on that
+one; if that script ends, another is picked and the blips are made again.
+Which blip styles this build has is found by trying a list of names
+(`BLIP_STYLE_FRIENDLY` first; a style it has not makes no blip); the last
+on the list, `BLIP_STYLE_DEBUG_PINK`, is one the title's own code uses.
+The log (`6m.log`) says which style was taken. Not yet tried in a real
+game.
+
+## Fighting between players
+
+A player can hurt and kill another. What your own character does to
+another player's stand-in in your game (shooting it, hitting it, running
+it over) is sent to that player's game as damage and taken off their
+health there; their game alone decides whether they die, and when they
+do, their stand-in falls in yours. What else befalls a stand-in in your
+game (your world's traffic, a fall) is not passed on, and is mended. A
+stand-in's health is kept at its player's. When the player lives again,
+the stand-in is made anew.
+
+Not there yet: the other player's aiming and shooting are not shown (you
+are hurt without seeing the shots), nor their weapon in hand.
+`VICTORY_ONLINE_FIGHT=0` (the menu's "Fighting between players" row;
+`fight=n` in the app's `6m.txt`) turns it off for a player: stand-ins in
+their game cannot be hurt, and nothing done in the others' games hurts
+them. Not yet tried in a real game.
 
 ## Starting beside the host
 

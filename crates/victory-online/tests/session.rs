@@ -306,3 +306,34 @@ fn server_with(set: impl FnOnce(&mut Server)) -> (Server, String) {
     set(&mut server);
     (server, addr)
 }
+
+/// A hit one player's game deals reaches the player hit, once, however
+/// often it is sent on the way; and nobody else.
+#[test]
+fn a_hit_reaches_the_player_hit_once() {
+    let (mut server, addr) = server("pw", 16);
+    let mut a = Client::connect(&addr, "A", "pw").expect("a");
+    let mut b = Client::connect(&addr, "B", "pw").expect("b");
+    let mut c = Client::connect(&addr, "C", "pw").expect("c");
+    let mut now = 1000.0;
+    assert!(run(&mut server, &mut [&mut a, &mut b, &mut c], &mut now, |c| c
+        .iter()
+        .all(|c| c.phase == Phase::Joined && c.roster.len() == 3)));
+    let (a_id, b_id) = (a.id.expect("a in"), b.id.expect("b in"));
+    a.hit(b_id, 34);
+    a.hit(b_id, 20);
+    // Long enough for every sending of both hits.
+    let mut taken = Vec::new();
+    for _ in 0..3 {
+        run(&mut server, &mut [&mut a, &mut b, &mut c], &mut now, |_| false);
+        taken.extend(b.take_damage());
+    }
+    taken.sort();
+    assert_eq!(taken, [(a_id, 20), (a_id, 34)], "each hit once, from the one who dealt it");
+    assert!(c.take_damage().is_empty() && a.take_damage().is_empty(), "and nobody else is hit");
+    // A hit on oneself, or on nobody, goes nowhere.
+    a.hit(a_id, 50);
+    a.hit(15, 50);
+    run(&mut server, &mut [&mut a, &mut b, &mut c], &mut now, |_| false);
+    assert!(a.take_damage().is_empty() && b.take_damage().is_empty() && c.take_damage().is_empty());
+}
