@@ -12,10 +12,8 @@ Every player needs their own lawfully obtained copy, the same build.
 
 (Until version 0.10.0 the project was called "The Beginning of 6M" and its
 app 6M; then, for a day, SixM. The app's files and its folder still carry
-that name, and in the release 0.10.0 its window and its tag in the game say
-SixM too: "GTA 6 Co-op" and "Co-op" there are in the source since 0.11.0.
-The install lines below replace an install of the 6M name; the lines of
-those times lead here too.)
+that name. The install lines below replace an install of the 6M name and
+bring a SixM one up to date; the lines of those times lead here too.)
 
 ## Install
 
@@ -35,8 +33,8 @@ how many players are in the session ("Co-op · 2"); for a few seconds, who
 joined or left ("+Ann", "−Bo"). It is made to look like the game's clock, a
 little smaller, and comes and goes with it: the game shows its clock for
 some seconds when you bring its HUD up (the pad's down), and the tag is
-there just then (in the source since 0.10.1; in the release 0.10.0 the tag
-stays on the screen). It takes no clicks and no keys. (It lies over the game's window: a game in
+there just then (since 0.11.0; seen in the real game in a car: on foot the
+tag does not show yet). It takes no clicks and no keys. (It lies over the game's window: a game in
 exclusive full screen on Windows hides it.)
 
 **The host's story.** A host can share their story with those who join:
@@ -154,11 +152,10 @@ player and a server on the same PC), 5 December 2026, version 0.9.0:
   of day), and when that game was closed the player's own saves came back
   by themselves, every file as before.
 
-The indicator of 0.10.0 (the tag under the game's clock) was drawn in the
-real game the same day in an earlier, larger form: under the clock, in the
-clock's own tones, smooth. Its final, smaller form, and the 0.10.0 app
-under its new name, have been tried only on the stand-in (there the tag is
-drawn over a picture of the real game at full size).
+The tag under the game's clock has been seen in the real game in its
+final form (0.11.0, "Co-op · 1" under the clock, in a car), and coming and
+going with the clock there. On foot it does not show yet: the game keeps
+its clock's state somewhere else then, not yet found.
 
 On stand-ins for a running game (`tools/online/dev/standin.sh`) the same is
 tried from end to end at every change, with two stand-ins handing the
