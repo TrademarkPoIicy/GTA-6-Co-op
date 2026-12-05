@@ -25,9 +25,8 @@ remove() {
 if [ ! -d "$dest" ]; then
   echo "6M: nothing at $dest"
 else
-  # If another player's story is in place of this player's saves, the
-  # uninstall does not touch that: the saves are put back first, by hand
-  # (6M-saves back <saves folder>, or 6M.sh with no game running).
+  # If another player's story is in place of this player's saves, their
+  # own are put back first.
   placed=
   saves=
   if [ -f "$dest/6M/6m.txt" ]; then
@@ -38,11 +37,16 @@ else
     placed=$("$dest/6M/6M-saves" status "$saves" 2> /dev/null | sed -n "s/^in place: \\(.*'s story\\) .*/\\1/p" || true)
   fi
   if [ -n "$placed" ]; then
-    echo "6M: $placed is in place of your own saves (yours are set aside, safe, in the folder 6m beside"
-    echo "    the game's saves). Put them back first: close the game, then run"
-    echo "      \"$dest/6M/6M-saves\" back \"$saves\""
-    echo "    and run this again. Nothing was removed."
-    exit 1
+    # A game that runs has that story in its memory and would save it over
+    # the player's own: the saves are changed only while no game runs.
+    if grep -qsE 'victory-image-|game_scarlett_master' /proc/[0-9]*/maps 2> /dev/null; then
+      echo "6M: $placed is in place of your own saves, and your game is running."
+      echo "    Close the game (your own saves come back by themselves then), and run this again."
+      echo "    Nothing was removed."
+      exit 1
+    fi
+    echo "6M: $placed is in place of your own saves: putting yours back first."
+    "$dest/6M/6M-saves" back "$saves"
   fi
   # The downloaded programs and their launcher, by name.
   for file in 6M-test-player-linux 6M-server-linux 6M-test-player-linux.new 6M-server-linux.new xmem-online-test.txt; do
@@ -50,6 +54,7 @@ else
   done
   rmdir "$dest/bin" 2> /dev/null || true
   remove "$dest/test-player.sh"
+  remove "$dest/icon.svg"
   # The app, by name: its programs and the small files they keep beside them
   # (the session asked for, the status, the log, the tuning, the last answers).
   for file in 6M.exe sixm_hook.dll sixm_hook.loaded.dll 6M.sh 6M-saves 6m-session.txt 6m-status.txt 6m.log 6m-tune.txt 6m.txt; do
@@ -68,8 +73,14 @@ else
     [ -d "$dest" ] && echo "left $dest: it holds other things ($(ls -A "$dest" | head -3 | tr '\n' ' '))"
   fi
 fi
-# The desktop icons, if they point into that folder.
-for entry in "$HOME/Desktop/6M-test-player.desktop" "$HOME/Desktop/6M-app.desktop" "$HOME/Desktop/xmem-online.desktop"; do
-  if [ -f "$entry" ] && grep -q "^Exec=.*$dest/" "$entry"; then remove "$entry"; fi
+# The icons, in the applications menu and on the desktop, if they point
+# into that folder.
+apps=${XDG_DATA_HOME:-$HOME/.local/share}/applications
+desktop=$(command -v xdg-user-dir > /dev/null && xdg-user-dir DESKTOP 2> /dev/null || true)
+if [ -z "$desktop" ] || [ "${desktop%/}" = "${HOME%/}" ]; then desktop=$HOME/Desktop; fi
+for where in "$apps" "$desktop" "$HOME/Desktop"; do
+  for entry in "$where/6M-test-player.desktop" "$where/6M-app.desktop" "$where/xmem-online.desktop"; do
+    if [ -f "$entry" ] && grep -q "^Exec=.*$dest/" "$entry"; then remove "$entry"; fi
+  done
 done
 if [ "$gone" = 1 ]; then echo "6M: uninstalled."; else echo "6M: nothing of it was installed here."; fi

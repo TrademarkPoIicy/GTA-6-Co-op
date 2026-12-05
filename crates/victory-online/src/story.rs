@@ -335,11 +335,20 @@ pub struct Record {
     pub id: [u8; 16],
     /// When it was fetched or put in place: `20261205-021500`, UTC.
     pub when: String,
+    /// In place: a game has been run with it since (so the next time the
+    /// game is closed, the player's own saves return).
+    pub played: bool,
 }
 
 impl Record {
     fn text(&self) -> String {
-        format!("name={}\nid={}\nwhen={}\n", self.name, hex(&self.id), self.when)
+        format!(
+            "name={}\nid={}\nwhen={}\n{}",
+            self.name,
+            hex(&self.id),
+            self.when,
+            if self.played { "played=yes\n" } else { "" }
+        )
     }
 
     fn read(file: &Path) -> Option<Record> {
@@ -353,6 +362,7 @@ impl Record {
             name: value("name")?.to_owned(),
             id: unhex(value("id")?)?,
             when: value("when").unwrap_or_default().to_owned(),
+            played: value("played") == Some("yes"),
         })
     }
 }
@@ -449,6 +459,7 @@ pub fn keep_ready(provider: &Path, name: &str, story: &Story) -> io::Result<()> 
         name: name.to_owned(),
         id: story.id,
         when: stamp(),
+        played: false,
     };
     fs::write(ours.join("ready.txt"), record.text())
 }
@@ -509,6 +520,7 @@ pub fn put_in_place(provider: &Path) -> io::Result<Record> {
         name: record.name,
         id: story.id,
         when: now,
+        played: false,
     };
     fs::write(ours.join("in-place.txt"), placed.text())?;
     for container in &containers {
@@ -546,6 +558,122 @@ pub fn put_back(provider: &Path) -> io::Result<Record> {
     fs::remove_file(ours.join("in-place.txt"))?;
     let _ = fs::remove_dir(&own);
     Ok(had)
+}
+
+/// Notes that a game runs with the story that is in place at `provider`:
+/// from then on, the next time the game is closed the player's own saves
+/// return by themselves ([`after_game`]).
+pub fn mark_played(provider: &Path) -> io::Result<()> {
+    let ours = title_of(provider)?;
+    if let Some(mut record) = in_place(provider)
+        && !record.played
+    {
+        record.played = true;
+        fs::write(ours.join("in-place.txt"), record.text())?;
+    }
+    Ok(())
+}
+
+/// The app's small files, beside it: the answers it keeps (among them where
+/// the game's saves are), and what it asks to be done to the saves once the
+/// game has closed.
+const ANSWERS_FILE: &str = "6m.txt";
+const AFTER_FILE: &str = "6m-after.txt";
+
+/// A folder as the app wrote it, as this system names it. Inside Wine the
+/// app writes Windows paths: `Z:\home\x` is `/home/x` to Linux; a path of
+/// another drive has no plain name there.
+pub fn native_path(text: &str) -> Option<PathBuf> {
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if cfg!(windows) {
+        return Some(PathBuf::from(text));
+    }
+    let bytes = text.as_bytes();
+    if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\' {
+        return bytes[0]
+            .eq_ignore_ascii_case(&b'z')
+            .then(|| PathBuf::from(text[2..].replace('\\', "/")));
+    }
+    Some(PathBuf::from(text))
+}
+
+/// The value of `name` in `NAME=value` lines.
+fn line_value<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    text.lines()
+        .find_map(|l| l.strip_prefix(name)?.strip_prefix('='))
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+}
+
+/// The app asks for the story kept ready at `saves` to be put in place once
+/// the game has closed (`app` is the app's folder).
+pub fn ask_place(app: &Path, saves: &str) -> io::Result<()> {
+    fs::write(app.join(AFTER_FILE), format!("place={saves}\n"))
+}
+
+/// The app takes that back.
+pub fn ask_nothing(app: &Path) {
+    let _ = fs::remove_file(app.join(AFTER_FILE));
+}
+
+/// What was done to the saves once a game had closed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum After {
+    /// A story was put in place, as the player had asked.
+    Placed(Record),
+    /// The player's own saves were put back in place of the story played.
+    Back(Record),
+    /// A story is in place and no game has been run with it yet: it waits.
+    Waiting(Record),
+    /// Nothing was to be done.
+    Nothing,
+}
+
+impl After {
+    /// What to tell the player; empty when nothing was done.
+    pub fn line(&self) -> String {
+        match self {
+            After::Placed(record) => format!(
+                "{0}'s story is in place (your own saves are set aside, safe). Start your game and press Continue: you are in {0}'s story. Then start 6M again and join {0}. When you close the game after that, your own saves come back by themselves.",
+                record.name
+            ),
+            After::Back(record) => format!(
+                "Your own saves are back, every file as it was. (What you played of {}'s story is kept, set aside.)",
+                record.name
+            ),
+            After::Waiting(record) => format!(
+                "{0}'s story is in place and waiting: start your game and press Continue, then start 6M again and join {0}.",
+                record.name
+            ),
+            After::Nothing => String::new(),
+        }
+    }
+}
+
+/// What is due to the saves now that no game runs, done without asking:
+/// a story the player asked for is put in place; or, if a game has been
+/// run with someone's story in place, the player's own saves are put back.
+/// `app` is the app's folder (its files say what was asked and where the
+/// saves are). Only while the game is closed.
+pub fn after_game(app: &Path) -> io::Result<After> {
+    let asked = fs::read_to_string(app.join(AFTER_FILE)).unwrap_or_default();
+    if let Some(saves) = line_value(&asked, "place") {
+        let provider = native_path(saves).ok_or_else(|| bad("the saves folder has no name on this system"))?;
+        let _ = fs::remove_file(app.join(AFTER_FILE));
+        return put_in_place(&provider).map(After::Placed);
+    }
+    let answers = fs::read_to_string(app.join(ANSWERS_FILE)).unwrap_or_default();
+    let Some(provider) = line_value(&answers, "saves").and_then(native_path) else {
+        return Ok(After::Nothing);
+    };
+    match in_place(&provider) {
+        Some(record) if record.played => put_back(&provider).map(After::Back),
+        Some(record) => Ok(After::Waiting(record)),
+        None => Ok(After::Nothing),
+    }
 }
 
 #[cfg(test)]
@@ -719,6 +847,58 @@ mod tests {
         assert!(fs::read_dir(ours.join("backups")).expect("backups").count() >= 1);
         let _ = fs::remove_dir_all(host_root);
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn once_the_game_is_closed_the_saves_change_by_themselves() {
+        let (host_root, root, app) = (scratch("auto-host"), scratch("auto-guest"), scratch("auto-app"));
+        let host = title(&host_root, &[("SARC0015~f3ad", 662, "the host's story")]);
+        let provider = title(&root, &[("SARC0015~f3ad", 40, "my autosave"), ("SettingsProfileSettings~0b4e", 27, "mine")]);
+        let own = held(&provider);
+        let saves = provider.to_string_lossy().into_owned();
+        // Nothing asked, nothing known: nothing done.
+        assert_eq!(after_game(&app).expect("looked"), After::Nothing);
+        fs::write(app.join("6m.txt"), format!("mode=j\nsaves={saves}\n")).expect("answers");
+        assert_eq!(after_game(&app).expect("looked"), After::Nothing);
+        // The player asked for the host's story; the game closes.
+        keep_ready(&provider, "Ann", &Story::pack(&host).expect("read").expect("a story")).expect("kept");
+        ask_place(&app, &saves).expect("asked");
+        assert!(matches!(after_game(&app).expect("placed"), After::Placed(r) if r.name == "Ann"));
+        assert_eq!(held(&provider)[0].2, "the host's story");
+        // No game has run with it yet: it waits, however often this looks.
+        assert!(matches!(after_game(&app).expect("looked"), After::Waiting(r) if r.name == "Ann"));
+        assert!(matches!(after_game(&app).expect("looked"), After::Waiting(_)));
+        assert_eq!(held(&provider)[0].2, "the host's story");
+        // A game runs with it; then it closes: the own saves return, unasked.
+        mark_played(&provider).expect("marked");
+        assert!(in_place(&provider).expect("recorded").played);
+        let back = after_game(&app).expect("back");
+        assert!(matches!(&back, After::Back(r) if r.name == "Ann"), "{back:?}");
+        assert!(back.line().starts_with("Your own saves are back"));
+        assert_eq!(held(&provider), own);
+        assert_eq!(after_game(&app).expect("looked"), After::Nothing);
+        // A request taken back is not carried out.
+        keep_ready(&provider, "Ann", &Story::pack(&host).expect("read").expect("a story")).expect("kept");
+        ask_place(&app, &saves).expect("asked");
+        ask_nothing(&app);
+        assert_eq!(after_game(&app).expect("looked"), After::Nothing);
+        assert_eq!(held(&provider), own);
+        for dir in [host_root, root, app] {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn a_path_from_inside_wine_is_named_as_the_system_names_it() {
+        if cfg!(windows) {
+            assert_eq!(native_path("C:\\Users\\x\\saves"), Some(PathBuf::from("C:\\Users\\x\\saves")));
+        } else {
+            assert_eq!(native_path("Z:\\home\\x\\my saves\\a"), Some(PathBuf::from("/home/x/my saves/a")));
+            assert_eq!(native_path("z:\\home"), Some(PathBuf::from("/home")));
+            assert_eq!(native_path("C:\\users\\x"), None);
+            assert_eq!(native_path("/home/x/saves"), Some(PathBuf::from("/home/x/saves")));
+        }
+        assert_eq!(native_path("  "), None);
     }
 
     #[test]

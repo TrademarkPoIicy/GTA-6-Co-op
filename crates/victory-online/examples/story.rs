@@ -11,6 +11,11 @@
 //!   story place <saves folder>           puts the story kept ready in place
 //!                                        (the own saves are copied and set aside)
 //!   story back <saves folder>            puts the own saves back
+//!   story after <the app's folder>       does what is due now that no game runs: puts
+//!                                        in place a story the player asked the app for,
+//!                                        or puts the own saves back after a game was
+//!                                        run in someone's story (the app's launcher
+//!                                        runs this by itself)
 //!
 //! `<saves folder>` is the folder the save containers are in (`.../saves/
 //! <user>/<service>`), as `story where` prints it. Only while the game is
@@ -75,11 +80,25 @@ fn main() -> ExitCode {
         ["place", provider] => story::put_in_place(Path::new(provider))
             .map(|record| println!("in place: {}'s story; the own saves are set aside", record.name))
             .map_err(|e| e.to_string()),
+        // What the app's launcher runs once the game has closed (and when
+        // started with no game): what is due is done, and said.
+        ["after", app] => match story::after_game(Path::new(app)) {
+            Ok(after) => {
+                let line = after.line();
+                if !line.is_empty() {
+                    println!("{line}");
+                }
+                Ok(())
+            }
+            Err(e) => Err(format!(
+                "The saves could not be changed: {e}. Your own saves are safe: in place, or set aside in the folder 6m beside the game's saves."
+            )),
+        },
         ["back", provider] => story::put_back(Path::new(provider))
             .map(|record| println!("the own saves are back; {}'s story is kept under 6m/stories", record.name))
             .map_err(|e| e.to_string()),
         _ => {
-            eprintln!("usage: story where <data folder> | status <saves> | ready <saves> <from saves> <name> | place <saves> | back <saves>");
+            eprintln!("usage: story where <data folder> | status <saves> | ready <saves> <from saves> <name> | place <saves> | back <saves> | after <the app's folder>");
             return ExitCode::from(2);
         }
     };

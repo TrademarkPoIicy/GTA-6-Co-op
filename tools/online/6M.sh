@@ -7,9 +7,10 @@
 # Usage: 6M.sh            finds the running game by itself
 #        6M.sh <pid>      the game's process, if it is not found
 #
-# With no game running, and another player's story in place of your own
-# saves, it offers to put your own back (6M-saves, beside this script, does
-# that; `6M-saves status|back <saves folder>` by hand).
+# The saves: once the game has closed, what is due to them is done by
+# itself (6M-saves, beside this script): a story you asked the app for is
+# put in place; after a game in another player's story, your own saves are
+# put back. The same when this is started with no game running.
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 finish() {
   echo
@@ -33,24 +34,38 @@ if [ -z "$pid" ]; then
 fi
 if [ -z "$pid" ] || [ ! -r "/proc/$pid/environ" ]; then
   echo "The game is not running (or is run by another user)."
-  # No game: the moment the saves can be changed. If another player's story
-  # is in place of the player's own saves, they can come back now.
-  saves=$(sed -n 's/^saves=//p' "$here/6m.txt" 2> /dev/null | tail -n 1 | tr -d '\r')
-  case "$saves" in [A-Za-z]:\\*) saves=${saves#??}; saves=${saves//\\//};; esac
-  if [ -n "$saves" ] && [ -d "$saves" ] && [ -x "$here/6M-saves" ]; then
-    placed=$("$here/6M-saves" status "$saves" 2> /dev/null | sed -n "s/^in place: \\(.*'s story\\) .*/\\1/p")
-    if [ -n "$placed" ]; then
-      echo
-      echo "$placed is in place of your own saves (yours are set aside, safe)."
-      if [ -t 0 ]; then
-        read -r -p "Put your own saves back now? (y/n) [n]: " answer
-        case "$answer" in y*|Y*) "$here/6M-saves" back "$saves";; esac
-      fi
-      echo
-    fi
+  # No game: what is due to the saves is done now, unasked (the player's
+  # own saves back after a game in another player's story).
+  if [ -x "$here/6M-saves" ]; then
+    said=$("$here/6M-saves" after "$here" 2>&1)
+    if [ -n "$said" ]; then echo; echo "$said"; echo; fi
   fi
   echo "Start your game, load into the world, then start this again."
   finish 2
+fi
+# The saves are looked after once this game has closed, with nothing asked
+# of the player: a story they asked the app for is put in place, or, after a
+# game in another player's story, their own saves are put back. It is done
+# here, outside Wine (which goes away with the game), by a small watcher
+# that outlives this window; it says what it did in 6m-after-result.txt and
+# as a desktop notice.
+if [ -x "$here/6M-saves" ]; then
+  export SIXM_NATIVE_WATCH=1
+  if ! { [ "$(cat "$here/6m-watch.txt" 2> /dev/null)" = "$pid" ] && pgrep -f "6m-watch-of-$pid" > /dev/null; }; then
+    echo "$pid" > "$here/6m-watch.txt"
+    rm -f "$here/6m-after-result.txt"
+    setsid nohup bash -c '
+      # 6m-watch-of-'"$pid"'
+      while kill -0 "$1" 2> /dev/null; do sleep 1; done
+      sleep 2
+      said=$("$2/6M-saves" after "$2" 2>&1)
+      printf "%s\n" "$said" > "$2/6m-after-result.txt"
+      rm -f "$2/6m-watch.txt"
+      if [ -n "$said" ] && command -v notify-send > /dev/null; then
+        notify-send -a "The Beginning of 6M" "The Beginning of 6M" "$said" 2> /dev/null
+      fi
+    ' 6m-watch "$pid" "$here" > /dev/null 2>&1 < /dev/null &
+  fi
 fi
 # Its own Wine: the same server, prefix and settings. Not what Wine keeps
 # for one process alone (its server socket, its loader's bookkeeping).
@@ -74,4 +89,11 @@ if [ -z "$wine" ]; then echo "The Wine the game runs in was not found."; finish 
 export WINEDEBUG=-all
 shift 2> /dev/null || true
 "$wine" "$here/6M.exe" "$@"
-finish $?
+code=$?
+# The game closed while the app ran: what the watcher did to the saves.
+if [ -n "${SIXM_NATIVE_WATCH:-}" ] && ! kill -0 "$pid" 2> /dev/null; then
+  for _ in $(seq 20); do [ -f "$here/6m-after-result.txt" ] && break; sleep 0.5; done
+  said=$(cat "$here/6m-after-result.txt" 2> /dev/null)
+  if [ -n "$said" ]; then echo; echo "$said"; fi
+fi
+finish "$code"

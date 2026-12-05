@@ -43,7 +43,10 @@ data=$game/local/data
 rm -rf "$run"
 mkdir -p "$run/6M"
 cp -f "$from/6M.exe" "$from/sixm_hook.dll" "$from/6M.sh" "$run/6M/" || exit 1
-chmod +x "$run/6M/6M.sh"
+# The saves' tool beside the launcher (it looks after the saves once the
+# game has closed): the release's, or this tree's build.
+cp -f "$from/6M-saves" "$run/6M/" 2> /dev/null || cp -f "$story" "$run/6M/6M-saves" || exit 1
+chmod +x "$run/6M/6M.sh" "$run/6M/6M-saves"
 said() { echo "[$(date +%H:%M:%S)] $*"; }
 failed=0
 check() { # check <what> <command...>
@@ -228,7 +231,7 @@ if [ "${STORY:-1}" != 0 ] && [ "${KEEP:-0}" != 1 ] && [ -n "$older" ] && [ -x "$
     exec 7> "$run/answers3"
     printf 'h\nn\ny\nn\n%s\ngametest-pw\nHostess\n' $((port + 2)) >&7
     wait_for 40 "^attached: \|not attached\|could not" "$run/app3.log"
-    check "the app says whose story is in place" grep -q "You are set up in Older's story" "$run/app3.log"
+    check "the app says whose story is in place" grep -q "You are in Older's story" "$run/app3.log"
     "$player" "127.0.0.1:$((port + 2))" --key gametest-pw --name Tester > "$run/player3.log" 2>&1 &
     tester=$!
     pids+=($tester)
@@ -248,10 +251,18 @@ if [ "${STORY:-1}" != 0 ] && [ "${KEEP:-0}" != 1 ] && [ -n "$older" ] && [ -x "$
   else
     said "FAIL  the game did not start with the story in place"; failed=1
   fi
+  # The game closes: the launcher's watcher puts the own saves back by
+  # itself (a game was run in the story), with nothing asked.
+  rm -f "$run/6M/6m-after-result.txt"
   end_game || { said "FAIL  the game did not end"; failed=1; }
-  "$story" back "$provider" > "$run/story-back.log" 2>&1
-  sed 's/^/      /' "$run/story-back.log"
-  check "the own saves came back, every file as before the story" diff -r "$provider" "$run/own-before"
+  for _ in $(seq 40); do [ -f "$run/6M/6m-after-result.txt" ] && break; sleep 0.5; done
+  sed 's/^/      /' "$run/6M/6m-after-result.txt" 2> /dev/null
+  check "the own saves came back by themselves when the game closed" grep -q "Your own saves are back" "$run/6M/6m-after-result.txt"
+  if [ -n "$("$story" status "$provider" | grep "in place: .*'s story")" ]; then
+    said "      (put back by hand, since it was not done by itself)"
+    "$story" back "$provider"
+  fi
+  check "every file of them as before the story" diff -r "$provider" "$run/own-before"
 fi
 
 if [ "${KEEP:-0}" = 1 ]; then

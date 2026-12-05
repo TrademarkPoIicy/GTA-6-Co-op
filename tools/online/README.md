@@ -255,8 +255,11 @@ With the app, a host can hand their story to those who join.
   place of the player's saves, and says so. Start the game again, press
   Continue: it is the host's story, with the host's money, weapons and
   character. Start the app again and join the host.
-- **Back to your own story:** start the app with the game running, answer
-  `o`, close the game. Your saves are put back, every file as it was.
+- **Back to your own story: nothing to do.** When the game is closed after
+  playing in the host's story, the player's own saves are put back by
+  themselves, every file as it was, and a notice says so. (If the PC went
+  down in between, it happens the next time the app is started.) To be in
+  the host's story again another day, take it again with `s`.
 
 What happens to the saves, all beside the game's saves folder, in `6m/`:
 the player's own are copied to `6m/backups/<when>/` (the newest ten are
@@ -265,7 +268,11 @@ story goes to `6m/stories/<host>-<when>/` when the player leaves it.
 Nothing is deleted, and the settings are left alone (each player keeps
 their own). The saves are changed only while the game is closed, so a
 running game never saves one story over the other; that is why joining a
-story costs one restart of the game.
+story costs one restart of the game, and why the player's own saves return
+at the closing of the game and not at the moment the session ends. A small
+watcher does both by itself once the game has closed: on Windows a copy of
+the app without a window, on Linux the launcher outside Wine (it runs
+`6M-saves after`).
 
 If the app says the game's saves were not found, the layer keeps them
 somewhere unusual: write `saves_folder=<the folder the save containers are

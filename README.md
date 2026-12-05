@@ -35,8 +35,11 @@ money, the weapons, the character). A player who joins and asks for it
 gets it put in place of their own saves once they close their game, and
 their next Continue is in the host's story, with the host's things. Their
 own saves are copied to a backup and set aside whole, never deleted, and
-come back when they start the app again and answer `o`. Each player keeps
-their own settings.
+come back by themselves, every file as it was, when they close the game
+after playing in the host's story: nothing to do, nothing to fix by hand.
+Each player keeps their own settings. (The saves change only while the
+game is closed, so that a running game never saves one story over the
+other.)
 
 **The host's clock and weather.** While playing, everyone's game is kept at
 the host's time of day and weather: the host's game tells them once a
@@ -50,18 +53,20 @@ tried in a real game. The app
 changes the running game's code to attach, so save first: a crash is
 possible.
 
-**Linux**, one line: the app (in `~/6M/6M`, with a "The Beginning of 6M
-(app)" desktop icon), and with it the test player and the session server:
+**Linux**, one line: the app (in `~/6M/6M`), the test player and the
+session server, with "The Beginning of 6M" and "The Beginning of 6M: test
+player" icons in the applications menu and on the desktop:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/get.sh | bash
 ```
 
-**Windows**, one line (PowerShell): downloads the app into a `6M` folder
-and opens it.
+**Windows**, one line (PowerShell): the app and the test player (in
+`%LOCALAPPDATA%\6M`), with "The Beginning of 6M" and "6M test player" icons
+on the desktop:
 
 ```powershell
-curl.exe -L -o 6M-windows.zip https://github.com/TrademarkPoIicy/The-Beginning-of-6M/releases/latest/download/6M-windows.zip; Expand-Archive -Force 6M-windows.zip .; .\6M\6M.exe
+irm https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/get.ps1 | iex
 ```
 
 ### Built into the layer
@@ -69,7 +74,7 @@ curl.exe -L -o 6M-windows.zip https://github.com/TrademarkPoIicy/The-Beginning-o
 The layer in this repository (Linux, AMD card) also has it built in, with
 Online rows in the game's F1 menu. Give the install line your set-up
 VIctory xmem checkout; it then also builds the game program and makes a
-"The Beginning of 6M" desktop icon:
+"The Beginning of 6M (xmem build)" desktop icon:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/get.sh | XMEM_GAME=/path/to/xmem bash
@@ -80,34 +85,29 @@ curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M
 A second player steered with W A S D, needing no game: it asks for the
 host's address, port and password, and a character then moves in the
 host's game. It is how to check that a host can be reached before anything
-else. The Linux line above gets it; on **Windows**, one line (PowerShell)
-downloads and opens it:
-
-```powershell
-curl.exe -L -o 6M-test-player.exe https://github.com/TrademarkPoIicy/The-Beginning-of-6M/releases/latest/download/6M-test-player-windows.exe; .\6M-test-player.exe
-```
+else. Both install lines above get it, with its own icon.
 
 ### Uninstall
 
 **Linux**, one line: removes what the install above put in `~/6M` and its
-desktop icons, and nothing else (not the xmem checkout, the game or saves):
+icons, and nothing else (not the xmem checkout, the game or saves):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/remove.sh | bash
 ```
 
-**Windows** (PowerShell), in the folder the install lines were run in, with
-the game closed: the app's folder and download, the test player, and the
-small file where it keeps the last address and name.
+**Windows**, one line (PowerShell): removes `%LOCALAPPDATA%\6M` and the two
+icons on the desktop.
 
 ```powershell
-Remove-Item -Recurse 6M, 6M-windows.zip, 6M-test-player.exe, xmem-online-test.txt -ErrorAction SilentlyContinue
+irm https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/remove.ps1 | iex
 ```
 
-Nothing else was put on a Windows PC: no service, no registry entries, no
-start-up item. The app keeps what it needs in its own `6M` folder (its
-log, the last answers without the password), and what it put into the
-game is gone when the game closes.
+Either way, if another player's story is in place of your saves, your own
+are put back first (close the game for that). Nothing else was put on the
+PC: no service, no registry entries, no start-up item. The app keeps what
+it needs in its own folder (its log, the last answers without the
+password), and what it put into the game is gone when the game closes.
 
 ## Where it stands
 

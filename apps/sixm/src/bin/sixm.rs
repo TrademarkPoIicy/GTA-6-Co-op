@@ -279,7 +279,7 @@ mod app {
             if was.is_empty() { otherwise.to_owned() } else { was.to_owned() }
         };
         let question = if placed.is_some() {
-            "Host a session, join one, or get your own story back? (h/j/o)"
+            "Host a session, join one, or just get your own story back? (h/j/o)"
         } else {
             "Host a session, or join one? (h/j)"
         };
@@ -426,55 +426,112 @@ mod app {
         lines
     }
 
-    /// Waits for the game to be closed, then does `change` to the saves.
-    /// Enter before that calls it off. Whether it was done.
-    fn once_the_game_is_closed(
-        watched: HANDLE,
-        typed: &std::sync::mpsc::Receiver<String>,
-        change: impl FnOnce() -> std::io::Result<story::Record>,
-    ) -> Option<std::io::Result<story::Record>> {
-        loop {
-            if ended(watched) {
-                // What the game was writing as it closed is on the disk.
-                std::thread::sleep(Duration::from_millis(1500));
-                return Some(change());
-            }
-            match typed.recv_timeout(Duration::from_millis(300)) {
-                Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return None,
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-            }
+    /// What the watcher did, said in a small file beside the app (and by
+    /// the launcher on Linux).
+    const RESULT_FILE: &str = "6m-after-result.txt";
+
+    /// Has the saves looked after once the game `process` has closed, with
+    /// nothing more asked of the player: a copy of this program is started
+    /// that outlives this window (`--watch`). On Linux the launcher (6M.sh)
+    /// does that itself, outside Wine, and says so (`SIXM_NATIVE_WATCH`).
+    fn arm_watcher(process: u32) {
+        use std::os::windows::process::CommandExt;
+        if std::env::var_os("SIXM_NATIVE_WATCH").is_some() {
+            return;
         }
+        let Ok(this) = std::env::current_exe() else { return };
+        // No window, and not ended with this one.
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        let _ = std::process::Command::new(this)
+            .args(["--watch", &process.to_string()])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+            .spawn();
     }
 
-    /// The player's own saves, put back in place of the story they played
-    /// in: once the game is closed.
-    fn own_story_back(watched: HANDLE, saves: &Path, placed: &story::Record) -> ExitCode {
-        println!();
-        println!("Close your game now: your own saves are put back once it is closed.");
-        println!("(What is there of {}'s story is kept too, set aside. Enter calls it off.)", placed.name);
-        let typed = typed_lines();
-        match once_the_game_is_closed(watched, &typed, || story::put_back(saves)) {
-            None => println!("called off: nothing was changed."),
-            Some(Ok(_)) => {
-                println!("Your own saves are back. Start your game and press Continue: it is your own story.");
+    /// The watcher (`--watch <process>`): waits for the game to close, then
+    /// does what is due to the saves (a story asked for is put in place; the
+    /// player's own saves are put back after a game in someone's story),
+    /// and tells the player in a small window.
+    fn watch_mode(folder: &Path, process: u32) -> ExitCode {
+        use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+        use windows_sys::Win32::System::Threading::CreateMutexW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MessageBoxW};
+        let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        // One watcher for a game: a second one leaves it to the first.
+        let name = wide(&format!("6M-watch-{process}"));
+        // SAFETY: a named mutex held for this program's life.
+        let already = unsafe {
+            let mutex = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+            mutex.is_null() || GetLastError() == ERROR_ALREADY_EXISTS
+        };
+        if already {
+            return ExitCode::SUCCESS;
+        }
+        let watched = watch(process);
+        loop {
+            let gone = if watched.is_null() {
+                !processes().iter().any(|(id, _)| *id == process)
+            } else {
+                ended(watched)
+            };
+            if gone {
+                break;
             }
-            Some(Err(e)) => {
-                println!("Your own saves could not be put back: {e}");
-                println!("They are safe, set aside in the folder 6m\\own beside the game's saves folder:");
-                println!("  {}", saves.display());
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        // What the game was writing as it closed is on the disk.
+        std::thread::sleep(Duration::from_millis(1500));
+        let said = match story::after_game(folder) {
+            Ok(after) => after.line(),
+            Err(e) => format!(
+                "The saves could not be changed: {e}. Your own saves are safe: in place, or set aside in the folder 6m beside the game's saves."
+            ),
+        };
+        let _ = std::fs::write(folder.join(RESULT_FILE), format!("{said}\n"));
+        if !said.is_empty() && std::env::var_os("SIXM_QUIET").is_none() {
+            let (text, title) = (wide(&said), wide("The Beginning of 6M"));
+            // SAFETY: a plain message window.
+            unsafe {
+                MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
             }
         }
-        let _ = typed.recv_timeout(Duration::from_secs(3600));
         ExitCode::SUCCESS
     }
 
+    /// What the watcher said it did, once it has (it writes it within a few
+    /// seconds of the game's end); empty if it said nothing.
+    fn watcher_said(folder: &Path, since: std::time::SystemTime) -> String {
+        let file = folder.join(RESULT_FILE);
+        for _ in 0..40 {
+            let fresh = std::fs::metadata(&file).and_then(|m| m.modified()).is_ok_and(|at| at >= since);
+            if fresh {
+                return std::fs::read_to_string(&file).unwrap_or_default().trim().to_owned();
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        String::new()
+    }
+
     pub fn run() -> ExitCode {
-        println!("The Beginning of 6M {}", env!("CARGO_PKG_VERSION"));
-        println!("Story mode with friends: start your game, load into the world, then this.\n");
         let Some(folder) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_owned)) else {
             eprintln!("where this program is could not be told");
             return ExitCode::FAILURE;
         };
+        // `--watch <process>`: the watcher this program starts for a game.
+        if let Some(process) = std::env::args()
+            .skip_while(|a| a != "--watch")
+            .nth(1)
+            .and_then(|p| p.parse::<u32>().ok())
+        {
+            return watch_mode(&folder, process);
+        }
+        println!("The Beginning of 6M {}", env!("CARGO_PKG_VERSION"));
+        println!("Story mode with friends: start your game, load into the world, then this.\n");
+        let started_at = std::time::SystemTime::now();
         let hook: PathBuf = folder.join(HOOK);
         if !hook.is_file() {
             eprintln!("{HOOK} is missing beside this program: get both files again");
@@ -501,15 +558,12 @@ mod app {
         let placed = saves.as_deref().and_then(story::in_place);
         let Some((process, program, loaded)) = game else {
             println!("not found.");
-            if let (Some(saves), Some(placed)) = (&saves, &placed) {
-                // No game runs: the moment the saves can be changed.
-                println!("{}'s story is in place of your own saves (yours are set aside, safe).", placed.name);
-                if yes("Put your own saves back now", false) {
-                    match story::put_back(saves) {
-                        Ok(_) => println!("Your own saves are back."),
-                        Err(e) => println!("They could not be put back: {e}"),
-                    }
-                }
+            // No game runs: what is due to the saves is done now, unasked
+            // (the player's own saves back after a game in someone's story).
+            match story::after_game(&folder) {
+                Ok(after) if !after.line().is_empty() => println!("\n{}\n", after.line()),
+                Ok(_) => {}
+                Err(e) => println!("\nThe saves could not be changed: {e}. Your own saves are safe: in place, or set aside in the folder 6m beside the game's saves.\n"),
             }
             println!("Start the game (build 1.0.2.1, on a VIctory layer) and load into the world, then start this again.");
             println!("If the game is running as administrator, this must be too.");
@@ -518,18 +572,30 @@ mod app {
         };
         println!("found: {program} (process {process}).");
         let watched = watch(process);
-        if let Some(placed) = &placed {
+        if let (Some(saves), Some(placed)) = (&saves, &placed) {
+            // A game runs with someone's story in place: from here on the
+            // player's own saves return by themselves when it is closed.
+            let _ = story::mark_played(saves);
+            arm_watcher(process);
             println!(
-                "You are set up in {}'s story (since {}); your own saves are set aside, safe.",
-                placed.name, placed.when
+                "You are in {}'s story. Your own saves are set aside, safe, and come back by themselves",
+                placed.name
             );
+            println!("when you close the game: nothing to do.");
         }
         let (session, status) = (folder.join(SESSION_FILE), folder.join(STATUS_FILE));
         let Some(text) = ask_session(&folder, placed.as_ref()) else {
-            return match (&saves, &placed) {
-                (Some(saves), Some(placed)) => own_story_back(watched, saves, placed),
-                _ => ExitCode::SUCCESS,
-            };
+            // Their own story back: it is the closing of the game that does it.
+            println!();
+            println!("Close your game: your own saves are back in place the moment it is closed.");
+            if std::env::var_os("SIXM_NATIVE_WATCH").is_none() {
+                while !ended(watched) {
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                println!("{}", watcher_said(&folder, started_at));
+                wait_enter("Press Enter to close");
+            }
+            return ExitCode::SUCCESS;
         };
         println!();
         if !loaded {
@@ -586,28 +652,19 @@ mod app {
                     println!("To play in {from}'s story: type s and press Enter, then close your game.");
                 }
                 println!("  Once the game is closed, it is put in place of your saves: yours are copied");
-                println!("  to a backup and set aside, and nothing is deleted. You get them back by");
-                println!("  starting 6M again and answering o. To stay in your own story, do nothing.");
+                println!("  to a backup and set aside, and nothing is deleted. They come back by themselves");
+                println!("  when you close the game after playing in it. To stay in your own story, do nothing.");
                 println!();
             }
             if ended(watched) {
-                if moving && !saves_now.is_empty() {
-                    std::thread::sleep(Duration::from_millis(1500));
-                    match story::put_in_place(Path::new(saves_now)) {
-                        Ok(record) => {
-                            println!("{}'s story is in place. Your own saves are set aside, with a copy in", record.name);
-                            println!("the folder 6m\\backups beside the game's saves.");
-                            println!("Now start your game and press Continue: you are in {}'s story.", record.name);
-                            println!("Then start 6M again and join {}.", record.name);
-                        }
-                        Err(e) => {
-                            println!("The story could not be put in place: {e}");
-                            println!("Your own saves are as they were, or set aside in 6m\\own beside the game's saves:");
-                            println!("  {saves_now}");
-                        }
+                println!("The game was closed.");
+                // What was due to the saves is done by the watcher (on Linux
+                // by the launcher, which says it itself).
+                if (moving || placed.is_some()) && std::env::var_os("SIXM_NATIVE_WATCH").is_none() {
+                    let said = watcher_said(&folder, started_at);
+                    if !said.is_empty() {
+                        println!("{said}");
                     }
-                } else {
-                    println!("The game was closed.");
                 }
                 let _ = typed.recv_timeout(Duration::from_secs(3600));
                 return ExitCode::SUCCESS;
@@ -653,12 +710,24 @@ mod app {
             }
             match typed.recv_timeout(Duration::from_millis(500)) {
                 // s: into the host's story, once the game is closed.
-                Ok(line) if line.trim().eq_ignore_ascii_case("s") && word == "ready" => {
-                    moving = true;
-                    println!("Close your game now (save first, if you want to keep where you are in your own story).");
-                    println!("This window does the rest once the game is closed. Enter calls it off and leaves.");
+                Ok(line) if line.trim().eq_ignore_ascii_case("s") && word == "ready" && !saves_now.is_empty() => {
+                    // Asked of the watcher: done once the game has closed.
+                    if story::ask_place(&folder, saves_now).is_ok() {
+                        moving = true;
+                        arm_watcher(process);
+                        println!("Close your game now (save first, if you want to keep where you are in your own story).");
+                        println!("The rest is done by itself once the game is closed. Enter calls it off and leaves.");
+                    } else {
+                        println!("That could not be noted beside this program: nothing was changed.");
+                    }
                 }
-                Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    if moving {
+                        story::ask_nothing(&folder);
+                        println!("called off: your saves stay as they are.");
+                    }
+                    break;
+                }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             }
         }
@@ -666,6 +735,12 @@ mod app {
         let sign = text.lines().find(|l| l.starts_with("VICTORY_ONLINE_INDICATOR=")).unwrap_or_default();
         write_whole(&session, &format!("VICTORY_ONLINE_SESSION=off\n{sign}\n"));
         println!("left the session. 6M stays in the game, doing nothing, until the game closes.");
+        if let Some(placed) = &placed {
+            println!(
+                "You are still in {}'s story until you close the game; your own saves come back by themselves then.",
+                placed.name
+            );
+        }
         std::thread::sleep(Duration::from_millis(800));
         ExitCode::SUCCESS
     }

@@ -78,7 +78,7 @@ if [ "${DESKTOP:-1}" != 0 ] && [ -d "$HOME/Desktop" ]; then
   {
     echo "[Desktop Entry]"
     echo "Type=Application"
-    echo "Name=The Beginning of 6M"
+    echo "Name=The Beginning of 6M (xmem build)"
     echo "Comment=xmem with story mode shared between friends; F1 in the game, then the Online rows. The plain xmem icon starts the game without it."
     echo "Exec=${run:+$run }\"$dest/start.sh\""
     echo "Icon=$icon"

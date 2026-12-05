@@ -13,8 +13,10 @@
 #             keeps them); it hosts and shares its story. A second stand-in,
 #             with saves of its own, joins and asks for the story: it is
 #             fetched, and once that game is closed it is put in place, the
-#             guest's own saves set aside whole. Then the guest asks for
-#             their own story back, and gets every file of it as it was.
+#             guest's own saves set aside whole. The guest's game is started
+#             again (in the host's story), joins the host again, and is
+#             closed: the guest's own saves come back by themselves, every
+#             file as it was, with nothing asked.
 #
 # Where a desktop can be started off-screen (gnome-shell), the stand-in gets
 # a window there and the indicator is looked for on it: pictures of that
@@ -59,8 +61,8 @@ libs=$(cd "$game" && source ./env.sh > /dev/null 2>&1 && echo "${LD_LIBRARY_PATH
 # Never the player's own screen: the off-screen desktop of this test, or none.
 shown=()
 in_wine() {
-  env -u WINESERVERSOCKET -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY "${shown[@]}" \
-    WINEPREFIX="$work/prefix" WINESERVER="$wineserver" WINEDEBUG=-all \
+  env -u WINESERVERSOCKET -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY -u SIXM_NATIVE_WATCH "${shown[@]}" \
+    SIXM_QUIET=1 WINEPREFIX="$work/prefix" WINESERVER="$wineserver" WINEDEBUG=-all \
     LD_LIBRARY_PATH="$libs" WINEDLLOVERRIDES="mscoree,mshtml=" "$wine" "$@"
 }
 picture() { # picture <name>: the off-screen desktop as it is now
@@ -258,19 +260,21 @@ pids+=($guest_game)
 wait_for 30 "stand-in game: process" "$work/game-guest2.log"
 third=$(sed -n 's/^stand-in game: process \([0-9]*\).*/\1/p' "$work/game-guest2.log" | tr -d '\r' | head -1)
 mkdir -p "$guest_saves/$auto/v663" && echo "played on in the host's story" > "$guest_saves/$auto/v663/0"
-# The guest asks for their own story back, then closes their game.
+# The guest joins the host again, in the host's story now; then the guest's
+# game is closed: their own saves come back by themselves.
 mkfifo "$work/answers5" 2> /dev/null
 in_wine "$work/6M-guest/6M.exe" --into "$third" < "$work/answers5" > "$work/app5.log" 2>&1 &
 guest_app=$!
 pids+=($guest_app)
 exec 6> "$work/answers5"
-printf 'o\n' >&6
-wait_for 30 "Close your game now" "$work/app5.log"
-check "the app knows whose story is in place" grep -q "You are set up in Hostess's story" "$work/app5.log"
+printf 'j\n127.0.0.1\ny\n%s\nstory-pw\nGuest\n' $((port + 2)) >&6
+wait_for 40 "in session" "$work/app5.log"
+check "the app says whose story the guest is in, and that nothing is to do" grep -q "You are in Hostess's story" "$work/app5.log"
+check "the guest is in the host's session again" grep -q "in session, [0-9]* players" "$work/app5.log"
 check "the saves stay as they are while the game runs" cmp "$guest_saves/$auto/v662/0" "$host_saves/$auto/v662/0"
 in_wine taskkill /F /PID "$third" > /dev/null 2>&1
-wait_for 20 "Your own saves are back\|could not be put back" "$work/app5.log"
-check "once the game closed, the guest's own saves came back" grep -q "Your own saves are back" "$work/app5.log"
+wait_for 30 "Your own saves are back\|could not be changed" "$work/app5.log"
+check "once the game closed, the guest's own saves came back by themselves" grep -q "Your own saves are back" "$work/app5.log"
 check "every file of them as it was" diff -r "$guest_saves" "$work/guest-own"
 check "what they played of the host's story is kept" bash -c "grep -q 'played on' '$ours'/stories/Hostess-*/'$auto'/v663/0"
 printf '\n' >&6
