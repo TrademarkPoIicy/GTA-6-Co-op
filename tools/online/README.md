@@ -420,9 +420,16 @@ round them, a little smaller than the clock (26 high with letters of 17 on
 a picture 1440 high, where the clock is 31 with letters of 21). The
 clock's place, size and colours were measured on a picture of the game
 (2560 by 1440) and are kept in proportion on a picture of another size.
-The game shows its map and clock only at times (the pad's down button
-brings them up); the tag stays in its place with or without them, clear of
-the game's bars at the top left and of its money at the top right.
+It comes and goes with the game's clock. The pad's down button brings the
+game's HUD up (its clock, its bars and the money) for some eleven seconds,
+or until it is pressed again; the tag is there exactly then, and at no
+other time, clear of the game's bars at the top left and of its money at
+the top right. (The map itself can stay up without the clock, in a car:
+the tag goes with the clock, not with the map.) Who joined or left while
+it was away is said the next time it is there. Whether the HUD is up is
+read from the game's own table of its interface's states; on a build of
+the game where that table is not where it is known to be, the tag is there
+all the time instead.
 
 It is drawn by a window of its own over the game's, the same way on every
 layer; the game does not draw it. Its picture says for every pixel how

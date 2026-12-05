@@ -143,6 +143,41 @@ unsafe fn tick(which: usize) {
         debug::service(base, size);
         world::tick();
     }
+    // Whether the game's own HUD is up, for the indicator (which sits under
+    // the game's clock and goes with it).
+    let state = match engine::hud_up() {
+        Some(true) => HUD_IS_UP,
+        Some(false) => HUD_IS_DOWN,
+        None => HUD_NOT_KNOWN,
+    };
+    HUD.store(state, Ordering::Relaxed);
+    HUD_AT_US.store(STARTED.get_or_init(Instant::now).elapsed().as_micros() as u64, Ordering::Relaxed);
+}
+
+const HUD_NOT_KNOWN: u8 = 0;
+const HUD_IS_DOWN: u8 = 1;
+const HUD_IS_UP: u8 = 2;
+/// The game's HUD as the title's scripts last saw it, and when.
+static HUD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(HUD_NOT_KNOWN);
+static HUD_AT_US: AtomicU64 = AtomicU64::new(0);
+/// The title's scripts have not run for this long: its HUD counts as down
+/// (a loading screen, a menu over the game).
+const HUD_STALE_US: u64 = 1_500_000;
+
+/// Whether the game's own HUD is up (its clock is shown): the player
+/// brought it up with the pad's down, some seconds ago at most. `None`
+/// where that cannot be told for this title.
+pub(crate) fn hud_up() -> Option<bool> {
+    let now = STARTED.get_or_init(Instant::now).elapsed().as_micros() as u64;
+    hud_seen(HUD.load(Ordering::Relaxed), now.saturating_sub(HUD_AT_US.load(Ordering::Relaxed)))
+}
+
+/// The same, from what was last seen and how long ago (in microseconds).
+fn hud_seen(state: u8, ago_us: u64) -> Option<bool> {
+    match state {
+        HUD_NOT_KNOWN => None,
+        state => Some(state == HUD_IS_UP && ago_us < HUD_STALE_US),
+    }
 }
 
 /// Whether `len` bytes at `at` can be read.
@@ -553,6 +588,16 @@ pub fn open_test_port(port: u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_games_hud_counts_as_down_once_its_scripts_stop() {
+        // Not known for this title: nothing is said of it.
+        assert_eq!(hud_seen(HUD_NOT_KNOWN, 0), None);
+        assert_eq!(hud_seen(HUD_IS_UP, 10_000), Some(true));
+        assert_eq!(hud_seen(HUD_IS_DOWN, 10_000), Some(false));
+        // Up when last seen, but the title's scripts have not run since.
+        assert_eq!(hud_seen(HUD_IS_UP, HUD_STALE_US), Some(false));
+    }
 
     extern "system" fn sum(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64) -> u64 {
         a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f + 7 * g + 8 * h

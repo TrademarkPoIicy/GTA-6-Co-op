@@ -9,8 +9,12 @@
 //! grey shape, the same plain white letters with a thin dark line round
 //! them), a little smaller than it, and sits right under it with its end
 //! under the clock's end, so that it reads as a small part of the game's
-//! own interface. The game shows its map and clock only at times; the tag
-//! stays where it is with or without them.
+//! own interface. It comes and goes with the game's clock: the game shows
+//! its clock (with its bars and the money) for some seconds when the player
+//! brings the HUD up with the pad's down, and the tag is there just then.
+//! Who joined or left is said the next time it is there. (Where it cannot
+//! be told whether the clock is up, on another build of the title, the tag
+//! is there all the time.)
 //!
 //! It is a window of its own laid over the game's, not something the game
 //! draws: it works the same on every layer, takes no clicks and no keys, and
@@ -42,9 +46,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
-/// How often the indicator looks at the session and at the game's window.
-const EVERY_MS: u32 = 250;
-/// How long a join or a leave is said.
+/// How often the indicator looks at the session, at the game's window and
+/// at whether the game's clock is up.
+const EVERY_MS: u32 = 100;
+/// How long a join or a leave is said, from when it is first on the screen.
 const NEWS_FOR: Duration = Duration::from_secs(5);
 /// A player's name in that is cut to this many letters.
 const NAME_AT_MOST: usize = 10;
@@ -103,7 +108,9 @@ struct Look {
 struct Watch {
     /// The others in the session at the last look, once in one.
     others: Option<Vec<String>>,
-    news: Option<(String, Instant)>,
+    /// Who came or went, and since when that is on the screen (not yet,
+    /// while the sign is hidden: it waits to be seen).
+    news: Option<(String, Option<Instant>)>,
     /// What is shown, if it is.
     shown: Option<Look>,
 }
@@ -508,13 +515,13 @@ unsafe fn look(window: HWND, watch: &mut Watch) {
             if let Some(before) = &watch.others
                 && let Some(line) = news(before, &now)
             {
-                watch.news = Some((line, Instant::now()));
+                watch.news = Some((line, None));
             }
             watch.others = Some(now);
         } else {
             watch.others = None;
         }
-        if watch.news.as_ref().is_some_and(|(_, since)| since.elapsed() > NEWS_FOR) {
+        if watch.news.as_ref().is_some_and(|(_, since)| since.is_some_and(|since| since.elapsed() > NEWS_FOR)) {
             watch.news = None;
         }
         let said = if victory_online::indicator_wanted() {
@@ -522,16 +529,20 @@ unsafe fn look(window: HWND, watch: &mut Watch) {
         } else {
             None
         };
-        let where_ = if said.is_some() && in_front() { game_window(window) } else { None };
+        // It goes with the game's clock: not there while the clock is not.
+        let with_the_clock = crate::hud_up() != Some(false);
+        let where_ = if said.is_some() && with_the_clock && in_front() { game_window(window) } else { None };
         let (Some(Indicator { mood, mut text }), Some((corner, client))) = (said, where_) else {
             if watch.shown.take().is_some() {
                 ShowWindow(window, SW_HIDE);
             }
             return;
         };
-        // Who came or went is said in place of the rest, for a moment.
-        if let Some((line, _)) = &watch.news {
+        // Who came or went is said in place of the rest, for a moment
+        // that begins now that it can be seen.
+        if let Some((line, since)) = &mut watch.news {
             text = line.clone();
+            since.get_or_insert_with(Instant::now);
         }
         let at = placed(client);
         let next = Look {

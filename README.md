@@ -31,8 +31,9 @@ left foot of the picture) says so: a dot (green in a session, amber on the
 way in, red when something is wrong, grey with no session), the name, and
 how many players are in the session ("SixM · 2"); for a few seconds, who
 joined or left ("+Ann", "−Bo"). It is made to look like the game's clock, a
-little smaller, and stays there whether the game shows its map or not. It
-takes no clicks and no keys. (It lies over the game's window: a game in
+little smaller, and comes and goes with it: the game shows its clock for
+some seconds when you bring its HUD up (the pad's down), and the tag is
+there just then. It takes no clicks and no keys. (It lies over the game's window: a game in
 exclusive full screen on Windows hides it.)
 
 **The host's story.** A host can share their story with those who join:
