@@ -176,3 +176,82 @@ fn a_player_whose_game_closed_is_dropped_after_a_while() {
     }
     assert!(server.members().is_empty());
 }
+
+/// The host's story reaches a player who asks for it, whole, in parts; a
+/// newer save is another story and is fetched in its turn; a player who
+/// has the story already is told so and fetches nothing.
+#[test]
+fn a_joining_player_fetches_the_hosts_story() {
+    use std::sync::Arc;
+    use victory_online::client::Fetch;
+    use victory_online::story::{Container, Story};
+
+    let story_of = |text: &[u8], size: usize| {
+        let mut save = text.to_vec();
+        // Bytes that are not all alike, as a save's are.
+        save.extend((0..size).map(|i| (i * 31 % 251) as u8));
+        Story::of(&[
+            Container {
+                folder: "SARC0015~f3ad35e1a05a7da0".into(),
+                version: 662,
+                files: vec![("0".into(), save), ("1".into(), vec![1; 296]), ("manifest".into(), b"SARC0015\n".to_vec())],
+            },
+            Container {
+                folder: "Player~333dc56ddffd8ea0".into(),
+                version: 108,
+                files: vec![("0".into(), vec![2; 2012])],
+            },
+        ])
+        .expect("a story")
+    };
+    let (mut server, addr) = server("pw", 16);
+    let shared = victory_online::server::Shared::default();
+    server.share(Arc::clone(&shared));
+    let mut guest = Client::connect(&addr, "Guest", "pw").expect("guest");
+    guest.want_story(None);
+    let mut now = 1000.0;
+    // Nothing shared yet: the guest is told so.
+    assert!(run(&mut server, &mut [&mut guest], &mut now, |c| c[0].story == Fetch::NoneShared));
+
+    // The host has a save of the size the game's are (about 380 KB).
+    let first = story_of(b"the host's story", 377_296);
+    *shared.lock().expect("lock") = Some(Arc::new(first.clone()));
+    let mut fetched = None;
+    for _ in 0..40 {
+        if run(&mut server, &mut [&mut guest], &mut now, |c| matches!(c[0].story, Fetch::Ready(_))) {
+            if let Fetch::Ready(story) = &guest.story {
+                fetched = Some(Arc::clone(story));
+            }
+            break;
+        }
+    }
+    let fetched = fetched.expect("the story arrived");
+    assert_eq!(*fetched, first, "every byte as the host has it");
+    assert_eq!(fetched.containers().expect("whole").len(), 2);
+
+    // The host's game saves again: whoever asks from then on gets the
+    // newer story (a player in the session asks again every few seconds).
+    let second = story_of(b"the host played on", 380_000);
+    *shared.lock().expect("lock") = Some(Arc::new(second.clone()));
+    let mut later = Client::connect(&addr, "Later", "pw").expect("later");
+    later.want_story(Some(first.id));
+    let mut newer = false;
+    for _ in 0..40 {
+        if run(&mut server, &mut [&mut later], &mut now, |c| matches!(&c[0].story, Fetch::Ready(s) if s.id == second.id)) {
+            newer = true;
+            break;
+        }
+    }
+    assert!(newer, "the newer story arrived");
+
+    // A player who has it in place already fetches nothing.
+    let mut again = Client::connect(&addr, "Again", "pw").expect("again");
+    again.want_story(Some(second.id));
+    assert!(run(&mut server, &mut [&mut again], &mut now, |c| c[0].story == Fetch::Same(second.id)));
+
+    // Without the password there is no story (no session at all).
+    let mut stranger = Client::connect(&addr, "Stranger", "other").expect("stranger");
+    stranger.want_story(None);
+    assert!(!run(&mut server, &mut [&mut stranger], &mut now, |c| c[0].story != Fetch::Asking));
+    drop(guest);
+}

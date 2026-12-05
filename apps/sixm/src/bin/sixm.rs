@@ -42,9 +42,11 @@ mod app {
     use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAllocEx};
     use windows_sys::Win32::System::Threading::{
         CreateRemoteThread, GetCurrentProcessId, GetExitCodeThread, OpenProcess,
-        PROCESS_CREATE_THREAD, PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ,
-        PROCESS_VM_WRITE, WaitForSingleObject,
+        PROCESS_CREATE_THREAD, PROCESS_QUERY_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_VM_OPERATION,
+        PROCESS_VM_READ, PROCESS_VM_WRITE, WaitForSingleObject,
     };
+
+    use victory_online::story;
 
     const HOOK: &str = "sixm_hook.dll";
     /// The copy the game loads, so the file can be replaced by a newer one
@@ -266,18 +268,26 @@ mod app {
         }
     }
 
-    /// Asks what session to be in: the session file's text.
-    fn ask_session(folder: &Path) -> String {
+    /// Asks what session to be in: the session file's text. `None`: the
+    /// player asks for their own story back instead (offered when someone
+    /// else's is in place: `placed`).
+    fn ask_session(folder: &Path, placed: Option<&story::Record>) -> Option<String> {
         let answers = folder.join(ANSWERS_FILE);
         let last = std::fs::read_to_string(&answers).unwrap_or_default();
         let or = |name: &str, otherwise: &str| {
             let was = value(&last, name);
             if was.is_empty() { otherwise.to_owned() } else { was.to_owned() }
         };
+        let question = if placed.is_some() {
+            "Host a session, join one, or get your own story back? (h/j/o)"
+        } else {
+            "Host a session, or join one? (h/j)"
+        };
         let hosting = loop {
-            match ask("Host a session, or join one? (h/j)", &or("mode", "j")).to_ascii_lowercase().chars().next() {
+            match ask(question, &or("mode", "j")).to_ascii_lowercase().chars().next() {
                 Some('h') => break true,
                 Some('j') => break false,
+                Some('o') if placed.is_some() => return None,
                 _ => {}
             }
         };
@@ -304,13 +314,19 @@ mod app {
                 "Let test players in (the ones steered by keys, with no game)",
                 or("test", "n") == "y",
             );
+            let shares = yes(
+                "Share your story with those who join (they get a copy of your newest save)",
+                or("share", "y") == "y",
+            );
             session.push_str(&format!(
-                "VICTORY_ONLINE_INTERNET={}\nVICTORY_ONLINE_TEST={}\n",
+                "VICTORY_ONLINE_INTERNET={}\nVICTORY_ONLINE_TEST={}\nVICTORY_ONLINE_STORY={}\n",
                 u8::from(outside),
-                u8::from(tests)
+                u8::from(tests),
+                u8::from(shares)
             ));
             keep("internet", if outside { "y" } else { "n" });
             keep("test", if tests { "y" } else { "n" });
+            keep("share", if shares { "y" } else { "n" });
         } else {
             session.push_str("VICTORY_ONLINE_SESSION=join\n");
             let mut address = String::new();
@@ -319,6 +335,12 @@ mod app {
             }
             session.push_str(&format!("VICTORY_ONLINE_SERVER={address}\n"));
             keep("address", &address);
+            let story = yes(
+                "Play in the host's story (their save, money, weapons; your own saves are set aside and kept)",
+                or("story", "y") == "y",
+            );
+            session.push_str(&format!("VICTORY_ONLINE_STORY={}\n", u8::from(story)));
+            keep("story", if story { "y" } else { "n" });
         }
         let port = ask("Port", &or("port", "47600"));
         let password = ask("Session password (Enter if none)", "");
@@ -326,6 +348,13 @@ mod app {
         session.push_str(&format!(
             "VICTORY_ONLINE_PORT={port}\nVICTORY_ONLINE_NAME={name}\nVICTORY_ONLINE_KEY={password}\n"
         ));
+        // Where the game's saves are, if the player wrote it into the kept
+        // answers (`saves_folder=`) because they are not where layers
+        // usually keep them.
+        let named = or("saves_folder", "");
+        if !named.is_empty() {
+            session.push_str(&format!("VICTORY_ONLINE_SAVES={named}\n"));
+        }
         // The sign in the game's corner: there unless `indicator=n` is
         // written into the kept answers (6m.txt).
         session.push_str(&format!(
@@ -336,11 +365,101 @@ mod app {
         keep("name", &name);
         let text: String = kept.iter().map(|(n, v)| format!("{n}={v}\n")).collect();
         let _ = std::fs::write(answers, text);
-        session
+        Some(session)
     }
 
     fn wait_enter(text: &str) {
         ask(text, "");
+    }
+
+    /// Keeps `name=value` among the kept answers.
+    fn remember(folder: &Path, name: &str, answer: &str) {
+        let file = folder.join(ANSWERS_FILE);
+        let last = std::fs::read_to_string(&file).unwrap_or_default();
+        let mut text: String = last
+            .lines()
+            .filter(|l| l.split_once('=').is_none_or(|(n, _)| n != name))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        text.push_str(&format!("{name}={answer}\n"));
+        let _ = std::fs::write(file, text);
+    }
+
+    /// The game's saves folder as the part in the game last told it, if it
+    /// is still there.
+    fn known_saves(folder: &Path) -> Option<PathBuf> {
+        let last = std::fs::read_to_string(folder.join(ANSWERS_FILE)).unwrap_or_default();
+        let saves = value(&last, "saves");
+        (!saves.is_empty() && Path::new(saves).is_dir()).then(|| PathBuf::from(saves))
+    }
+
+    /// A handle that tells when the process ends; null if it may not be had.
+    fn watch(process: u32) -> HANDLE {
+        // SAFETY: a handle for waiting only.
+        unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, process) }
+    }
+
+    /// Whether the process `watched` has ended.
+    fn ended(watched: HANDLE) -> bool {
+        // SAFETY: a wait of no time on a handle of ours.
+        !watched.is_null() && unsafe { WaitForSingleObject(watched, 0) } == 0
+    }
+
+    /// What the player types from here on, line by line, without holding
+    /// the program up.
+    fn typed_lines() -> std::sync::mpsc::Receiver<String> {
+        let (send, lines) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            loop {
+                let mut line = String::new();
+                if std::io::stdin().read_line(&mut line).unwrap_or(0) == 0 || send.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        lines
+    }
+
+    /// Waits for the game to be closed, then does `change` to the saves.
+    /// Enter before that calls it off. Whether it was done.
+    fn once_the_game_is_closed(
+        watched: HANDLE,
+        typed: &std::sync::mpsc::Receiver<String>,
+        change: impl FnOnce() -> std::io::Result<story::Record>,
+    ) -> Option<std::io::Result<story::Record>> {
+        loop {
+            if ended(watched) {
+                // What the game was writing as it closed is on the disk.
+                std::thread::sleep(Duration::from_millis(1500));
+                return Some(change());
+            }
+            match typed.recv_timeout(Duration::from_millis(300)) {
+                Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return None,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            }
+        }
+    }
+
+    /// The player's own saves, put back in place of the story they played
+    /// in: once the game is closed.
+    fn own_story_back(watched: HANDLE, saves: &Path, placed: &story::Record) -> ExitCode {
+        println!();
+        println!("Close your game now: your own saves are put back once it is closed.");
+        println!("(What is there of {}'s story is kept too, set aside. Enter calls it off.)", placed.name);
+        let typed = typed_lines();
+        match once_the_game_is_closed(watched, &typed, || story::put_back(saves)) {
+            None => println!("called off: nothing was changed."),
+            Some(Ok(_)) => {
+                println!("Your own saves are back. Start your game and press Continue: it is your own story.");
+            }
+            Some(Err(e)) => {
+                println!("Your own saves could not be put back: {e}");
+                println!("They are safe, set aside in the folder 6m\\own beside the game's saves folder:");
+                println!("  {}", saves.display());
+            }
+        }
+        let _ = typed.recv_timeout(Duration::from_secs(3600));
+        ExitCode::SUCCESS
     }
 
     pub fn run() -> ExitCode {
@@ -371,16 +490,41 @@ mod app {
                     (id, name, loaded)
                 }),
         };
+        // Whose story is in place of the player's own saves, if one is.
+        let saves = known_saves(&folder);
+        let placed = saves.as_deref().and_then(story::in_place);
         let Some((process, program, loaded)) = game else {
             println!("not found.");
+            if let (Some(saves), Some(placed)) = (&saves, &placed) {
+                // No game runs: the moment the saves can be changed.
+                println!("{}'s story is in place of your own saves (yours are set aside, safe).", placed.name);
+                if yes("Put your own saves back now", false) {
+                    match story::put_back(saves) {
+                        Ok(_) => println!("Your own saves are back."),
+                        Err(e) => println!("They could not be put back: {e}"),
+                    }
+                }
+            }
             println!("Start the game (build 1.0.2.1, on a VIctory layer) and load into the world, then start this again.");
             println!("If the game is running as administrator, this must be too.");
             wait_enter("Press Enter to close");
             return ExitCode::from(2);
         };
         println!("found: {program} (process {process}).");
+        let watched = watch(process);
+        if let Some(placed) = &placed {
+            println!(
+                "You are set up in {}'s story (since {}); your own saves are set aside, safe.",
+                placed.name, placed.when
+            );
+        }
         let (session, status) = (folder.join(SESSION_FILE), folder.join(STATUS_FILE));
-        let text = ask_session(&folder);
+        let Some(text) = ask_session(&folder, placed.as_ref()) else {
+            return match (&saves, &placed) {
+                (Some(saves), Some(placed)) => own_story_back(watched, saves, placed),
+                _ => ExitCode::SUCCESS,
+            };
+        };
         println!();
         if !loaded {
             // A status from another run says nothing about this one.
@@ -404,23 +548,72 @@ mod app {
         // What the part in the game says, as it changes.
         let started = Instant::now();
         let mut said = String::new();
-        let (leave, left) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let mut line = String::new();
-            let _ = std::io::stdin().read_line(&mut line);
-            let _ = leave.send(());
-        });
+        let typed = typed_lines();
+        // The story: what was last said of it, the one last offered, and
+        // whether the player asked to move into it.
+        let (mut story_said, mut offered, mut moving) = (String::new(), String::new(), false);
+        let mut saves_told = saves.is_some();
         println!("In the game, the sign at the top left corner says where the session stands.");
         println!("Press Enter to leave the session and close.\n");
         loop {
             let now = std::fs::read_to_string(&status).unwrap_or_default();
+            // Where the game's saves are, for the next time too.
+            let saves_now = value(&now, "saves");
+            if !saves_told && !saves_now.is_empty() {
+                remember(&folder, "saves", saves_now);
+                saves_told = true;
+            }
+            // The story: said as it changes; a fetched one is offered.
+            let (word, from, id) = (value(&now, "story"), value(&now, "story_from"), value(&now, "story_id"));
+            let line = value(&now, "story_line");
+            if !line.is_empty() && word != story_said {
+                println!("{line}");
+                story_said = word.to_owned();
+            }
+            if word == "ready" && id != offered && !saves_now.is_empty() {
+                offered = id.to_owned();
+                println!();
+                if placed.as_ref().is_some_and(|p| p.name == from) {
+                    println!("{from} has a newer save than the one you are in.");
+                    println!("  To move to it: type s and press Enter, then close your game.");
+                } else {
+                    println!("To play in {from}'s story: type s and press Enter, then close your game.");
+                }
+                println!("  Once the game is closed, it is put in place of your saves: yours are copied");
+                println!("  to a backup and set aside, and nothing is deleted. You get them back by");
+                println!("  starting 6M again and answering o. To stay in your own story, do nothing.");
+                println!();
+            }
+            if ended(watched) {
+                if moving && !saves_now.is_empty() {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    match story::put_in_place(Path::new(saves_now)) {
+                        Ok(record) => {
+                            println!("{}'s story is in place. Your own saves are set aside, with a copy in", record.name);
+                            println!("the folder 6m\\backups beside the game's saves.");
+                            println!("Now start your game and press Continue: you are in {}'s story.", record.name);
+                            println!("Then start 6M again and join {}.", record.name);
+                        }
+                        Err(e) => {
+                            println!("The story could not be put in place: {e}");
+                            println!("Your own saves are as they were, or set aside in 6m\\own beside the game's saves:");
+                            println!("  {saves_now}");
+                        }
+                    }
+                } else {
+                    println!("The game was closed.");
+                }
+                let _ = typed.recv_timeout(Duration::from_secs(3600));
+                return ExitCode::SUCCESS;
+            }
             if now.is_empty() && started.elapsed() > Duration::from_secs(15) && said.is_empty() {
                 println!("the game has not answered: look at 6m.log beside this program.");
                 said = "-".into();
             }
             if value(&now, "attached") == "no" {
                 println!("not attached: {}", value(&now, "problem"));
-                wait_enter("Press Enter to close");
+                println!("Press Enter to close");
+                let _ = typed.recv_timeout(Duration::from_secs(3600));
                 return ExitCode::from(3);
             }
             if value(&now, "attached") == "yes" {
@@ -452,8 +645,15 @@ mod app {
                     said = line;
                 }
             }
-            if left.recv_timeout(Duration::from_millis(500)).is_ok() {
-                break;
+            match typed.recv_timeout(Duration::from_millis(500)) {
+                // s: into the host's story, once the game is closed.
+                Ok(line) if line.trim().eq_ignore_ascii_case("s") && word == "ready" => {
+                    moving = true;
+                    println!("Close your game now (save first, if you want to keep where you are in your own story).");
+                    println!("This window does the rest once the game is closed. Enter calls it off and leaves.");
+                }
+                Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             }
         }
         // The indicator's setting stays as the session had it.

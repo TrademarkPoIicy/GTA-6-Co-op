@@ -8,8 +8,15 @@ use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use std::sync::{Arc, Mutex};
+
 use crate::proto::{self, Member, Message, PlayerState, Refusal, Via};
 use crate::seal::{self, Header, Key, Window};
+use crate::story::Story;
+
+/// The story a host shares with those who join, kept current by the host's
+/// game (a save made later takes its place); `None` while none is shared.
+pub type Shared = Arc<Mutex<Option<Arc<Story>>>>;
 
 /// A player not heard from for this long is gone.
 const SILENCE: Duration = Duration::from_secs(8);
@@ -41,6 +48,8 @@ pub struct Server {
     /// Whether test players are let in.
     test_players: bool,
     roster_sent: Instant,
+    /// The story those who join may fetch.
+    story: Shared,
     /// Said once per change: who joined, who left.
     log: Box<dyn FnMut(&str) + Send>,
 }
@@ -63,6 +72,7 @@ impl Server {
             max_players: max_players.clamp(1, proto::MAX_PLAYERS),
             test_players: false,
             roster_sent: Instant::now(),
+            story: Shared::default(),
             log: Box::new(|_| {}),
         })
     }
@@ -71,6 +81,12 @@ impl Server {
     /// someone), or turns them away, as it does until told otherwise.
     pub fn allow_test_players(&mut self, allow: bool) {
         self.test_players = allow;
+    }
+
+    /// The story this server gives to those who ask: whatever `story`
+    /// holds at the time.
+    pub fn share(&mut self, story: Shared) {
+        self.story = story;
     }
 
     /// Where joins and leaves are said.
@@ -206,6 +222,42 @@ impl Server {
         match message {
             Message::State(state) => self.relay(id, state),
             Message::Ping(t) => self.send(from, &Message::Pong(t)),
+            Message::StoryAsk => {
+                let story = self.story.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let answer = match story {
+                    Some(story) => Message::StoryIs {
+                        id: story.id,
+                        size: story.bytes.len() as u32,
+                    },
+                    None => Message::StoryIs { id: [0; 16], size: 0 },
+                };
+                self.send(from, &answer);
+            }
+            Message::StoryGet { id, index } => {
+                let story = self.story.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                // Of the story shared now only: one asked for from before a
+                // newer save is told so, and asks anew.
+                match story {
+                    Some(story) if story.id == id => {
+                        if let Some(bytes) = story.part(index) {
+                            let part = Message::StoryPart {
+                                id,
+                                index,
+                                bytes: bytes.to_vec(),
+                            };
+                            self.send(from, &part);
+                        }
+                    }
+                    Some(story) => self.send(
+                        from,
+                        &Message::StoryIs {
+                            id: story.id,
+                            size: story.bytes.len() as u32,
+                        },
+                    ),
+                    None => self.send(from, &Message::StoryIs { id: [0; 16], size: 0 }),
+                }
+            }
             Message::Bye => {
                 let name = self.clients.remove(at).name;
                 (self.log)(&format!("{name} left"));

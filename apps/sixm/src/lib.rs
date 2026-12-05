@@ -9,7 +9,11 @@
 //!   `_PORT`, `_NAME`, `_KEY`, `_INTERNET`, `_TEST`, `_INDICATOR`). Read
 //!   again whenever it changes.
 //! - `6m-status.txt`, written here once a second: whether it is attached,
-//!   where the session stands, who is in it, what to tell friends.
+//!   where the session stands, who is in it, what to tell friends, where
+//!   the game's saves are and where the story stands (shared by a host,
+//!   fetched and kept ready for a player who joined; see
+//!   `victory_online::story`). The saves themselves are only read here; it
+//!   is the app that puts a fetched story in place, once the game is closed.
 //!
 //! `6m.log` beside them says what it found. Nothing of the game or of its
 //! layer is changed on disk, and a game that is not the known build is left
@@ -74,6 +78,17 @@ fn title_image() -> Option<(usize, usize)> {
     }
 }
 
+/// The folder the game's save containers are in, as the layer keeps them:
+/// under its data folder (`VICTORY_DATA_DIR`, or the layer's usual place),
+/// the provider folder saved to last. `None` before the first save.
+fn saves_folder() -> Option<PathBuf> {
+    let data = std::env::var_os("VICTORY_DATA_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(|base| PathBuf::from(base).join("victory").join("data")))?;
+    victory_online::story::provider_under(&data)
+}
+
 /// The `NAME=value` lines of `text`.
 fn lines(text: &str) -> Vec<(String, String)> {
     text.lines()
@@ -120,6 +135,7 @@ fn run() {
     victory_online_game::show_indicator(true);
     let session = folder.join(SESSION_FILE);
     let (mut asked, mut stamp) = (Settings::default(), None);
+    let mut saves = saves_folder().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     loop {
         // The session the app asks for, whenever its file changes.
         let now = std::fs::metadata(&session).and_then(|m| m.modified()).ok();
@@ -127,11 +143,19 @@ fn run() {
             stamp = now;
             let text = std::fs::read_to_string(&session).unwrap_or_default();
             let named = lines(&text);
+            // Where the saves are is this side's to know (the app may
+            // name another place).
+            saves = saves_folder().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
             let wanted = Settings::from(|name| {
-                named.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone())
+                named
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map(|(_, v)| v.clone())
+                    .or_else(|| (name == "VICTORY_ONLINE_SAVES" && !saves.is_empty()).then(|| saves.clone()))
             });
+            saves.clone_from(&wanted.saves);
             if wanted != asked {
-                tracing::info!(mode = ?wanted.mode, server = %wanted.server, port = wanted.port, "6M: the app asks for a session");
+                tracing::info!(mode = ?wanted.mode, server = %wanted.server, port = wanted.port, story = wanted.story, "6M: the app asks for a session");
                 if let Err(why) = victory_online::start(&wanted) {
                     tracing::warn!(%why, "6M: the session did not start");
                 }
@@ -139,10 +163,17 @@ fn run() {
             }
         }
         let now = victory_online::status();
+        let (story_id, story_from) = match &now.story {
+            victory_online::StoryStatus::Sharing { id, .. } => (victory_online::story::hex(id), String::new()),
+            victory_online::StoryStatus::Ready { id, from } | victory_online::StoryStatus::InPlace { id, from } => {
+                (victory_online::story::hex(id), from.clone())
+            }
+            _ => (String::new(), String::new()),
+        };
         write_whole(
             &status,
             &format!(
-                "attached=yes\ncommands={} of {}\npeople={}\nvehicles={}\nin_the_world={}\nstate={}\nwho={}\naddresses={}\n",
+                "attached=yes\ncommands={} of {}\npeople={}\nvehicles={}\nin_the_world={}\nstate={}\nwho={}\naddresses={}\nsaves={}\nstory={}\nstory_line={}\nstory_id={}\nstory_from={}\n",
                 found.commands,
                 found.of,
                 found.people,
@@ -151,6 +182,11 @@ fn run() {
                 now.line(),
                 now.who(),
                 now.addresses(),
+                saves,
+                now.story.word(),
+                now.story.line(),
+                story_id,
+                story_from,
             ),
         );
         std::thread::sleep(Duration::from_millis(500));

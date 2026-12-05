@@ -5,9 +5,11 @@
 use std::collections::VecDeque;
 use std::io;
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
+use std::sync::Arc;
 
 use crate::proto::{self, Member, Message, PlayerState, Refusal, VehicleState, flag};
 use crate::seal::{self, Header, Key, Window};
+use crate::story::Story;
 
 /// How far in the past the others are shown: room for the next packet to
 /// arrive before it is needed.
@@ -168,6 +170,46 @@ impl Remote {
     }
 }
 
+/// Where the fetching of the host's story stands.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Fetch {
+    /// Not asked for.
+    #[default]
+    Off,
+    /// The host is being asked what it shares.
+    Asking,
+    /// The host shares none.
+    NoneShared,
+    /// The host's story is the one this player has already.
+    Same([u8; 16]),
+    /// Parts are arriving: so many of so many.
+    Getting { got: u32, of: u32 },
+    /// All of it has arrived, and it is what the host said it was.
+    Ready(Arc<Story>),
+}
+
+/// A story on its way in.
+struct Fetching {
+    id: [u8; 16],
+    bytes: Vec<u8>,
+    have: Vec<bool>,
+    /// When each part was last asked for.
+    asked_ms: Vec<f64>,
+    got: u32,
+    heard_ms: f64,
+}
+
+/// The host is asked what it shares this often while that is not known,
+/// and this often afterwards (a save made later is another story).
+const STORY_ASK_EVERY_MS: f64 = 1_000.0;
+const STORY_ASK_AGAIN_MS: f64 = 10_000.0;
+/// A part asked for and not arrived is asked for again after this long;
+/// no more than so many are asked for in one turn.
+const PART_AGAIN_MS: f64 = 400.0;
+const PARTS_A_TURN: usize = 16;
+/// Parts stopped coming for this long: the host is asked anew.
+const STORY_QUIET_MS: f64 = 5_000.0;
+
 /// A player's connection to a session server.
 pub struct Client {
     socket: UdpSocket,
@@ -191,6 +233,13 @@ pub struct Client {
     sent_ms: f64,
     ping_sent_ms: f64,
     heard_ms: f64,
+    /// The host's story: whether it is wanted, the one the player has
+    /// already, where the fetching stands.
+    story_wanted: bool,
+    story_have: Option<[u8; 16]>,
+    pub story: Fetch,
+    fetching: Option<Fetching>,
+    story_asked_ms: f64,
 }
 
 impl Client {
@@ -230,7 +279,127 @@ impl Client {
             sent_ms: f64::MIN,
             ping_sent_ms: f64::MIN,
             heard_ms: f64::MIN,
+            story_wanted: false,
+            story_have: None,
+            story: Fetch::Off,
+            fetching: None,
+            story_asked_ms: f64::MIN,
         })
+    }
+
+    /// Asks for the host's story once in the session; `have` is the one
+    /// the player has in place already, which is not fetched again.
+    pub fn want_story(&mut self, have: Option<[u8; 16]>) {
+        self.story_wanted = true;
+        self.story_have = have;
+        self.story = Fetch::Asking;
+        self.fetching = None;
+        self.story_asked_ms = f64::MIN;
+    }
+
+    /// What is due for the host's story: asking what it is, asking for the
+    /// parts that have not come.
+    fn story_turn(&mut self, now_ms: f64) {
+        if !self.story_wanted {
+            return;
+        }
+        if let Some(fetching) = &mut self.fetching {
+            if now_ms - fetching.heard_ms > STORY_QUIET_MS {
+                self.fetching = None;
+                self.story = Fetch::Asking;
+                self.story_asked_ms = f64::MIN;
+                return;
+            }
+            let id = fetching.id;
+            let due: Vec<u32> = (0..fetching.have.len())
+                .filter(|i| !fetching.have[*i] && now_ms - fetching.asked_ms[*i] >= PART_AGAIN_MS)
+                .take(PARTS_A_TURN)
+                .map(|i| i as u32)
+                .collect();
+            for index in &due {
+                fetching.asked_ms[*index as usize] = now_ms;
+            }
+            for index in due {
+                self.send(&Message::StoryGet { id, index });
+            }
+            return;
+        }
+        let every = if self.story == Fetch::Asking {
+            STORY_ASK_EVERY_MS
+        } else {
+            STORY_ASK_AGAIN_MS
+        };
+        if now_ms - self.story_asked_ms >= every {
+            self.story_asked_ms = now_ms;
+            self.send(&Message::StoryAsk);
+        }
+    }
+
+    /// The host said what story it shares.
+    fn story_is(&mut self, id: [u8; 16], size: u32, now_ms: f64) {
+        if !self.story_wanted {
+            return;
+        }
+        let size = size as usize;
+        if size == 0 || size > crate::story::MAX_STORY {
+            self.fetching = None;
+            self.story = Fetch::NoneShared;
+            return;
+        }
+        if self.story_have == Some(id) {
+            self.fetching = None;
+            self.story = Fetch::Same(id);
+            return;
+        }
+        let known = self.fetching.as_ref().is_some_and(|f| f.id == id)
+            || matches!(&self.story, Fetch::Ready(story) if story.id == id);
+        if known {
+            return;
+        }
+        let parts = size.div_ceil(crate::story::PART);
+        self.fetching = Some(Fetching {
+            id,
+            bytes: vec![0; size],
+            have: vec![false; parts],
+            asked_ms: vec![f64::MIN; parts],
+            got: 0,
+            heard_ms: now_ms,
+        });
+        self.story = Fetch::Getting { got: 0, of: parts as u32 };
+    }
+
+    /// A part of the story came.
+    fn story_part(&mut self, id: [u8; 16], index: u32, bytes: &[u8], now_ms: f64) {
+        let Some(fetching) = self.fetching.as_mut().filter(|f| f.id == id) else {
+            return;
+        };
+        let at = index as usize;
+        let start = at.saturating_mul(crate::story::PART);
+        if at >= fetching.have.len() || fetching.have[at] {
+            return;
+        }
+        let expected = (fetching.bytes.len() - start).min(crate::story::PART);
+        if bytes.len() != expected {
+            return;
+        }
+        fetching.bytes[start..start + expected].copy_from_slice(bytes);
+        fetching.have[at] = true;
+        fetching.got += 1;
+        fetching.heard_ms = now_ms;
+        let (got, of) = (fetching.got, fetching.have.len() as u32);
+        if got < of {
+            self.story = Fetch::Getting { got, of };
+            return;
+        }
+        // All of it: it is the host's story only if it is what was named.
+        let story = Story::from_bytes(std::mem::take(&mut fetching.bytes));
+        self.fetching = None;
+        if story.id == id && story.containers().is_some() {
+            self.story = Fetch::Ready(Arc::new(story));
+        } else {
+            self.story = Fetch::Asking;
+            self.story_asked_ms = f64::MIN;
+        }
     }
 
     pub fn server(&self) -> SocketAddr {
@@ -304,6 +473,7 @@ impl Client {
                     self.ping_sent_ms = now_ms;
                     self.send(&Message::Ping(now_ms as u32));
                 }
+                self.story_turn(now_ms);
             }
         }
         let quiet = self.remotes.iter().position(|r| now_ms - r.heard_ms > 2.0 * STALE_MS);
@@ -373,6 +543,10 @@ impl Client {
                 if took < 10_000 {
                     self.ping_ms = Some(took);
                 }
+            }
+            Message::StoryIs { id, size } if self.server_run.is_some() => self.story_is(id, size, now_ms),
+            Message::StoryPart { id, index, bytes } if self.server_run.is_some() => {
+                self.story_part(id, index, &bytes, now_ms);
             }
             _ => {}
         }

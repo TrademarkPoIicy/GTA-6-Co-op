@@ -14,6 +14,7 @@ pub mod proto;
 pub mod router;
 pub mod seal;
 pub mod server;
+pub mod story;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -56,6 +57,13 @@ pub struct Settings {
     /// 0): a small sign at the corner of the game's window that says where
     /// the session stands.
     pub indicator: bool,
+    /// The story (`VICTORY_ONLINE_STORY=1`). Host: those who join may fetch
+    /// a copy of the host's saves. Join: the host's story is fetched and
+    /// kept ready beside the player's own saves (see [`story`]).
+    pub story: bool,
+    /// Where the game's saves are (`VICTORY_ONLINE_SAVES`): the folder the
+    /// save containers are in. The game side fills it in.
+    pub saves: String,
 }
 
 /// Whether friends outside the host's home network can get in.
@@ -87,6 +95,8 @@ impl Default for Settings {
             internet: false,
             test: false,
             indicator: true,
+            story: false,
+            saves: String::new(),
         }
     }
 }
@@ -115,6 +125,8 @@ impl Settings {
             internet: text("VICTORY_ONLINE_INTERNET").as_deref() == Some("1"),
             test: text("VICTORY_ONLINE_TEST").as_deref() == Some("1"),
             indicator: text("VICTORY_ONLINE_INDICATOR").as_deref() != Some("0"),
+            story: text("VICTORY_ONLINE_STORY").as_deref() == Some("1"),
+            saves: text("VICTORY_ONLINE_SAVES").unwrap_or_default(),
         }
     }
 
@@ -145,6 +157,71 @@ pub struct Status {
     pub ping_ms: Option<u32>,
     /// What went wrong, in words, if something did.
     pub problem: String,
+    /// Where the sharing or fetching of the story stands.
+    pub story: StoryStatus,
+}
+
+/// Where the story stands in a session: shared by the host, fetched by a
+/// player who joined.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum StoryStatus {
+    /// Not asked for.
+    #[default]
+    Off,
+    /// Host: those who join get this story (its id, its size in bytes).
+    Sharing { id: [u8; 16], bytes: u32 },
+    /// Host: there is none to share, and why.
+    NothingToShare(String),
+    /// Join: the host is being asked.
+    Asking,
+    /// Join: the host shares none.
+    NoneShared,
+    /// Join: parts are arriving.
+    Getting { got: u32, of: u32 },
+    /// Join: fetched and kept ready beside the player's own saves; it is
+    /// put in place while the game is closed.
+    Ready { id: [u8; 16], from: String },
+    /// Join: the host's story is the one in place here.
+    InPlace { id: [u8; 16], from: String },
+    /// Join: it could not be fetched or kept, and why.
+    Failed(String),
+}
+
+impl StoryStatus {
+    /// One word for programs: `off`, `sharing`, `nothing`, `asking`,
+    /// `none`, `getting`, `ready`, `in-place`, `failed`.
+    pub fn word(&self) -> &'static str {
+        match self {
+            StoryStatus::Off => "off",
+            StoryStatus::Sharing { .. } => "sharing",
+            StoryStatus::NothingToShare(_) => "nothing",
+            StoryStatus::Asking => "asking",
+            StoryStatus::NoneShared => "none",
+            StoryStatus::Getting { .. } => "getting",
+            StoryStatus::Ready { .. } => "ready",
+            StoryStatus::InPlace { .. } => "in-place",
+            StoryStatus::Failed(_) => "failed",
+        }
+    }
+
+    /// One line for the player; empty when there is nothing to say.
+    pub fn line(&self) -> String {
+        match self {
+            StoryStatus::Off => String::new(),
+            StoryStatus::Sharing { bytes, .. } => {
+                format!("your story is shared with those who join ({} KB, your newest save)", bytes.div_ceil(1024))
+            }
+            StoryStatus::NothingToShare(why) => format!("your story is not shared: {why}"),
+            StoryStatus::Asking => "asking the host for their story...".into(),
+            StoryStatus::NoneShared => "the host does not share their story".into(),
+            StoryStatus::Getting { got, of } => {
+                format!("getting the host's story: {}%", u64::from(*got) * 100 / u64::from((*of).max(1)))
+            }
+            StoryStatus::Ready { from, .. } => format!("{from}'s story is here, ready to be put in place"),
+            StoryStatus::InPlace { from, .. } => format!("you are in {from}'s story"),
+            StoryStatus::Failed(why) => format!("the host's story: {why}"),
+        }
+    }
 }
 
 impl Status {
@@ -358,6 +435,44 @@ fn keep_open(shared: &Mutex<Shared>, stop: &AtomicBool, port: u16) {
     }
 }
 
+/// Keeps the story the host shares current while `stop` is not set: the
+/// saves in `saves` are packed at the start and again whenever the game
+/// has saved; `held` is what the server gives out.
+fn keep_story(shared: &Mutex<Shared>, stop: &AtomicBool, held: &server::Shared, saves: &std::path::Path) {
+    let mut packed: Option<u64> = None;
+    while !stop.load(Ordering::Relaxed) {
+        let now = story::signature(saves);
+        if packed != Some(now) {
+            // A save is written in steps: a moment for it to be whole.
+            std::thread::sleep(Duration::from_millis(300));
+            let status = match story::Story::pack(saves) {
+                Ok(Some(story)) => {
+                    let status = StoryStatus::Sharing {
+                        id: story.id,
+                        bytes: story.bytes.len() as u32,
+                    };
+                    *lock(held) = Some(Arc::new(story));
+                    packed = Some(story::signature(saves));
+                    status
+                }
+                Ok(None) => {
+                    *lock(held) = None;
+                    packed = Some(now);
+                    StoryStatus::NothingToShare("there is no save yet".into())
+                }
+                Err(e) => StoryStatus::NothingToShare(format!("the saves could not be read: {e}")),
+            };
+            lock(shared).status.story = status;
+        }
+        for _ in 0..30 {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
 struct Shared {
     local: Option<PlayerState>,
     client: Option<client::Client>,
@@ -416,6 +531,7 @@ fn begin(settings: &Settings) -> Result<(), String> {
     }
     let stop_flag = Arc::new(AtomicBool::new(false));
     let mut server_thread = None;
+    let shared_story = server::Shared::default();
     let server = match settings.mode {
         Mode::Host => {
             let mut server =
@@ -423,6 +539,7 @@ fn begin(settings: &Settings) -> Result<(), String> {
                     .map_err(|e| format!("port {} could not be opened: {e}", settings.port))?;
             server.log_to(|line| eprintln!("VIctory: online: {line}"));
             server.allow_test_players(settings.test);
+            server.share(Arc::clone(&shared_story));
             let stop = Arc::clone(&stop_flag);
             let thread = std::thread::Builder::new()
                 .name("online server".into())
@@ -454,10 +571,30 @@ fn begin(settings: &Settings) -> Result<(), String> {
                 Outside::Off
             },
             open_to_all: settings.password.is_empty(),
+            story: match (settings.story, settings.mode, settings.saves.is_empty()) {
+                (false, _, _) => StoryStatus::Off,
+                (true, Mode::Host, true) => {
+                    StoryStatus::NothingToShare("the game's saves were not found".into())
+                }
+                (true, _, true) => StoryStatus::Failed("the game's saves were not found here".into()),
+                (true, Mode::Host, false) => StoryStatus::NothingToShare("looking at the saves...".into()),
+                (true, _, false) => StoryStatus::Asking,
+            },
             ..Status::default()
         },
         client: None,
     }));
+    let saves = (settings.story && !settings.saves.is_empty()).then(|| std::path::PathBuf::from(&settings.saves));
+    if settings.mode == Mode::Host
+        && let Some(saves) = saves.clone()
+    {
+        // The story those who join get: the newest saves, packed again
+        // whenever the game has saved.
+        let (for_story, stop, held) = (Arc::clone(&shared), Arc::clone(&stop_flag), Arc::clone(&shared_story));
+        let _ = std::thread::Builder::new()
+            .name("online story".into())
+            .spawn(move || keep_story(&for_story, &stop, &held, &saves));
+    }
     if settings.mode == Mode::Host && settings.internet {
         // On a thread of its own, left to end by itself: asking the router
         // takes seconds, and it takes the port back when the session stops.
@@ -470,6 +607,8 @@ fn begin(settings: &Settings) -> Result<(), String> {
     let (for_thread, stop, found_flag) =
         (Arc::clone(&shared), Arc::clone(&stop_flag), Arc::clone(&found));
     let (name, password) = (settings.name.clone(), settings.password.clone());
+    // Join: the host's story is asked for, to be kept beside these saves.
+    let wanted_story = if settings.mode == Mode::Join { saves } else { None };
     let client = std::thread::Builder::new()
         .name("online client".into())
         .spawn(move || {
@@ -482,7 +621,10 @@ fn begin(settings: &Settings) -> Result<(), String> {
                     return;
                 }
                 match client::Client::connect(&server, &name, &password) {
-                    Ok(client) => {
+                    Ok(mut client) => {
+                        if let Some(saves) = &wanted_story {
+                            client.want_story(story::in_place(saves).map(|record| record.id));
+                        }
                         let mut shared = lock(&for_thread);
                         shared.status.problem.clear();
                         shared.status.server = client.server().to_string();
@@ -501,7 +643,10 @@ fn begin(settings: &Settings) -> Result<(), String> {
                 }
             }
             found_flag.store(true, Ordering::Relaxed);
+            // The story last kept ready, so that it is written once.
+            let mut kept: Option<[u8; 16]> = None;
             while !stop.load(Ordering::Relaxed) {
+                let mut arrived = None;
                 {
                     let mut shared = lock(&for_thread);
                     let shared = &mut *shared;
@@ -511,7 +656,41 @@ fn begin(settings: &Settings) -> Result<(), String> {
                         shared.status.me = client.id;
                         shared.status.ping_ms = client.ping_ms;
                         shared.status.members.clone_from(&client.roster);
+                        if let Some(saves) = &wanted_story {
+                            // Whose story it is: the host, the first in.
+                            let from = client
+                                .roster
+                                .iter()
+                                .min_by_key(|m| m.id)
+                                .map_or_else(|| "the host".to_owned(), |m| m.name.clone());
+                            match &client.story {
+                                client::Fetch::Off => {}
+                                client::Fetch::Asking => shared.status.story = StoryStatus::Asking,
+                                client::Fetch::NoneShared => shared.status.story = StoryStatus::NoneShared,
+                                client::Fetch::Same(id) => {
+                                    let from = story::in_place(saves).map_or(from, |record| record.name);
+                                    shared.status.story = StoryStatus::InPlace { id: *id, from };
+                                }
+                                client::Fetch::Getting { got, of } => {
+                                    shared.status.story = StoryStatus::Getting { got: *got, of: *of };
+                                }
+                                client::Fetch::Ready(story) if kept != Some(story.id) => {
+                                    arrived = Some((Arc::clone(story), from, saves.clone()));
+                                }
+                                client::Fetch::Ready(_) => {}
+                            }
+                        }
                     }
+                }
+                // Written with the session's lock let go: the game's own
+                // thread asks the session things all the while.
+                if let Some((story, from, saves)) = arrived {
+                    kept = Some(story.id);
+                    let result = story::keep_ready(&saves, &from, &story);
+                    lock(&for_thread).status.story = match result {
+                        Ok(()) => StoryStatus::Ready { id: story.id, from },
+                        Err(e) => StoryStatus::Failed(format!("it could not be kept beside the saves: {e}")),
+                    };
                 }
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -668,6 +847,8 @@ mod tests {
                 internet: false,
                 test: false,
                 indicator: true,
+                story: false,
+                saves: String::new(),
             }
         );
         let testing = Settings::from(|n| (n == "VICTORY_ONLINE_TEST").then(|| "1".to_owned()));

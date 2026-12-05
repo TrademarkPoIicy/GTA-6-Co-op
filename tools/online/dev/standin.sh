@@ -9,6 +9,12 @@
 #             them), hosts a session; a test player joins it; the app leaves.
 #   2. join:  a session server and a test player run on this PC; the app, its
 #             part in the stand-in already, joins that session; leaves.
+#   3. story: the stand-in has saves (made up here, laid out as the layer
+#             keeps them); it hosts and shares its story. A second stand-in,
+#             with saves of its own, joins and asks for the story: it is
+#             fetched, and once that game is closed it is put in place, the
+#             guest's own saves set aside whole. Then the guest asks for
+#             their own story back, and gets every file of it as it was.
 #
 # Where a desktop can be started off-screen (gnome-shell), the stand-in gets
 # a window there and the indicator is looked for on it: pictures of that
@@ -108,9 +114,28 @@ if [ "${SHOW:-1}" != 0 ] && command -v gnome-shell > /dev/null && command -v gdb
   fi
 fi
 
+# Saves for the stand-ins, laid out as the layer keeps them: a story save,
+# the player's container and the settings, each with something of its own.
+saves_for() { # saves_for <data folder> <whose> <autosave version>
+  local provider="$1/7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a"
+  rm -rf "$1"
+  for container in "SARC0015~f3ad35e1a05a7da0:$3" "Player~333dc56ddffd8ea0:108" "SettingsProfileSettings~0b4e25fca06268d0:27"; do
+    local dir="$provider/${container%%:*}/v${container##*:}"
+    mkdir -p "$dir"
+    { echo "$2: ${container%%~*}"; head -c 300000 /dev/urandom; } > "$dir/0"
+    head -c 296 /dev/urandom > "$dir/1"
+    printf '%s\n' "${container%%~*}" > "$dir/manifest"
+  done
+  echo "$provider"
+}
+windows() { echo "Z:${1//\//\\}"; }
+host_saves=$(saves_for "$work/host-data" "the host's" 662)
+guest_saves=$(saves_for "$work/guest-data" "the guest's" 40)
+rm -rf "$work/guest-own"; cp -a "$guest_saves" "$work/guest-own"
+
 echo "the stand-in game (its own Wine prefix: $work/prefix)"
 title="Z:${work//\//\\}\\standin-title.dll"
-in_wine "$work/standin.exe" "$title" 150 ${shown[0]:+window} > "$work/game.log" 2>&1 &
+VICTORY_DATA_DIR=$(windows "$work/host-data") in_wine "$work/standin.exe" "$title" 400 ${shown[0]:+window} > "$work/game.log" 2>&1 &
 pids+=($!)
 wait_for 90 "stand-in game: process" "$work/game.log" || { echo "  FAIL  it did not start: $work/game.log"; cat "$work/game.log"; exit 1; }
 wait_for 10 " 2 s:" "$work/game.log"
@@ -118,9 +143,10 @@ check "it runs, its commands as the title has them" grep -q "0 wrong, the comman
 
 echo "1. the app hosts"
 # The app's questions answered as a player would: host; not open to the
-# internet; test players let in; the port; the password; a name.
+# internet; test players let in; the story not shared (that is part 3); the
+# port; the password; a name.
 mkfifo "$work/answers1" 2> /dev/null
-( printf 'h\nn\ny\n%s\nstandin-pw\nHostess\n' "$port"; sleep 30; printf '\n' ) > "$work/answers1" &
+( printf 'h\nn\ny\nn\n%s\nstandin-pw\nHostess\n' "$port"; sleep 30; printf '\n' ) > "$work/answers1" &
 pids+=($!)
 in_wine "$work/6M/6M.exe" < "$work/answers1" > "$work/app1.log" 2>&1 &
 app=$!
@@ -161,7 +187,7 @@ pids+=($!)
 "$player" "127.0.0.1:$((port + 1))" --key standin-pw2 --name Walker --at 0,0,0 --circle 3 > "$work/player2.log" 2>&1 &
 pids+=($!)
 mkfifo "$work/answers2" 2> /dev/null
-( printf 'j\n127.0.0.1\n%s\nstandin-pw2\nGuest\n' $((port + 1)); sleep 20; printf '\n' ) > "$work/answers2" &
+( printf 'j\n127.0.0.1\nn\n%s\nstandin-pw2\nGuest\n' $((port + 1)); sleep 20; printf '\n' ) > "$work/answers2" &
 pids+=($!)
 in_wine "$work/6M/6M.exe" < "$work/answers2" > "$work/app2.log" 2>&1 &
 app=$!
@@ -178,6 +204,81 @@ wait "$app"
 check "the app left when told" grep -q "left the session" "$work/app2.log"
 wait_for 15 "Guest left\|Guest is gone" "$work/server2.log" || true
 check "the server saw it leave" grep -q "Guest left\|Guest is gone" "$work/server2.log"
+
+echo "3. the story"
+first=$(sed -n 's/^stand-in game: process \([0-9]*\).*/\1/p' "$work/game.log" | tr -d '\r' | head -1)
+# The guest's game, with saves of its own, and the guest's own copy of the app.
+VICTORY_DATA_DIR=$(windows "$work/guest-data") in_wine "$work/standin.exe" "$title" 200 > "$work/game-guest.log" 2>&1 &
+guest_game=$!
+pids+=($guest_game)
+wait_for 30 "stand-in game: process" "$work/game-guest.log"
+second=$(sed -n 's/^stand-in game: process \([0-9]*\).*/\1/p' "$work/game-guest.log" | tr -d '\r' | head -1)
+rm -rf "$work/6M-guest"; mkdir -p "$work/6M-guest"
+cp -f "$work/6M/6M.exe" "$work/6M/sixm_hook.dll" "$work/6M-guest/"
+# The host: hosts again, this time sharing the story.
+mkfifo "$work/answers3" 2> /dev/null
+in_wine "$work/6M/6M.exe" --into "$first" < "$work/answers3" > "$work/app3.log" 2>&1 &
+host_app=$!
+pids+=($host_app)
+exec 5> "$work/answers3"
+printf 'h\nn\ny\ny\n%s\nstory-pw\nHostess\n' $((port + 2)) >&5
+wait_for 30 "your story is shared" "$work/app3.log"
+check "the host's story is shared (packed from its saves)" grep -q "your story is shared with those who join" "$work/app3.log"
+# The guest: joins, asking to play in the host's story.
+mkfifo "$work/answers4" 2> /dev/null
+in_wine "$work/6M-guest/6M.exe" --into "$second" < "$work/answers4" > "$work/app4.log" 2>&1 &
+guest_app=$!
+pids+=($guest_app)
+exec 6> "$work/answers4"
+printf 'j\n127.0.0.1\ny\n%s\nstory-pw\nGuest\n' $((port + 2)) >&6
+wait_for 40 "To play in Hostess's story" "$work/app4.log"
+check "the guest fetched it and is offered it" grep -q "To play in Hostess's story" "$work/app4.log"
+check "nothing of the guest's saves has changed yet" diff -r "$guest_saves" "$work/guest-own"
+# The guest says yes, then closes their game.
+printf 's\n' >&6
+wait_for 10 "Close your game now" "$work/app4.log"
+in_wine taskkill /F /PID "$second" > /dev/null 2>&1
+wait_for 20 "story is in place\|could not be put" "$work/app4.log"
+check "once the guest's game closed, the story was put in place" grep -q "Hostess's story is in place" "$work/app4.log"
+auto="SARC0015~f3ad35e1a05a7da0"
+ours="$work/guest-data/7952987A/6m"
+check "the guest's game now finds the host's save" cmp "$guest_saves/$auto/v662/0" "$host_saves/$auto/v662/0"
+check "and the host's player container" cmp "$guest_saves/Player~333dc56ddffd8ea0/v108/0" "$host_saves/Player~333dc56ddffd8ea0/v108/0"
+check "the guest keeps their own settings" diff -r "$guest_saves/SettingsProfileSettings~0b4e25fca06268d0" "$work/guest-own/SettingsProfileSettings~0b4e25fca06268d0"
+check "the guest's own saves are set aside, whole" diff -r "$ours/own/$auto" "$work/guest-own/$auto"
+check "with a copy from before the change" bash -c "diff -r '$ours'/backups/*/'$auto' '$work/guest-own/$auto'"
+check "the host's saves were only read" bash -c "[ ! -e '$work/host-data/7952987A/6m' ]"
+printf '\n' >&6
+exec 6>&-
+wait "$guest_app"
+# The guest's game runs again (in the host's story) and saves there.
+VICTORY_DATA_DIR=$(windows "$work/guest-data") in_wine "$work/standin.exe" "$title" 200 > "$work/game-guest2.log" 2>&1 &
+guest_game=$!
+pids+=($guest_game)
+wait_for 30 "stand-in game: process" "$work/game-guest2.log"
+third=$(sed -n 's/^stand-in game: process \([0-9]*\).*/\1/p' "$work/game-guest2.log" | tr -d '\r' | head -1)
+mkdir -p "$guest_saves/$auto/v663" && echo "played on in the host's story" > "$guest_saves/$auto/v663/0"
+# The guest asks for their own story back, then closes their game.
+mkfifo "$work/answers5" 2> /dev/null
+in_wine "$work/6M-guest/6M.exe" --into "$third" < "$work/answers5" > "$work/app5.log" 2>&1 &
+guest_app=$!
+pids+=($guest_app)
+exec 6> "$work/answers5"
+printf 'o\n' >&6
+wait_for 30 "Close your game now" "$work/app5.log"
+check "the app knows whose story is in place" grep -q "You are set up in Hostess's story" "$work/app5.log"
+check "the saves stay as they are while the game runs" cmp "$guest_saves/$auto/v662/0" "$host_saves/$auto/v662/0"
+in_wine taskkill /F /PID "$third" > /dev/null 2>&1
+wait_for 20 "Your own saves are back\|could not be put back" "$work/app5.log"
+check "once the game closed, the guest's own saves came back" grep -q "Your own saves are back" "$work/app5.log"
+check "every file of them as it was" diff -r "$guest_saves" "$work/guest-own"
+check "what they played of the host's story is kept" bash -c "grep -q 'played on' '$ours'/stories/Hostess-*/'$auto'/v663/0"
+printf '\n' >&6
+exec 6>&-
+wait "$guest_app"
+printf '\n' >&5
+exec 5>&-
+wait "$host_app"
 
 echo "the stand-in game afterwards"
 sleep 2

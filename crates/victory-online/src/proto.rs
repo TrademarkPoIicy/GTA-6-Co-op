@@ -210,6 +210,18 @@ pub enum Message {
     /// A player's clock, sent back as it came in [`Message::Pong`].
     Ping(u32),
     Pong(u32),
+    /// A player asks what story the host shares.
+    StoryAsk,
+    /// The story the host shares: its id and size in bytes (0: none).
+    StoryIs { id: [u8; 16], size: u32 },
+    /// A player asks for part `index` of the story `id`.
+    StoryGet { id: [u8; 16], index: u32 },
+    /// Part `index` of the story `id`.
+    StoryPart {
+        id: [u8; 16],
+        index: u32,
+        bytes: Vec<u8>,
+    },
 }
 
 const HELLO: u8 = 1;
@@ -222,6 +234,10 @@ const BYE: u8 = 7;
 const PING: u8 = 8;
 const PONG: u8 = 9;
 const CHALLENGE: u8 = 10;
+const STORY_ASK: u8 = 11;
+const STORY_IS: u8 = 12;
+const STORY_GET: u8 = 13;
+const STORY_PART: u8 = 14;
 
 struct Writer(Vec<u8>);
 
@@ -417,6 +433,23 @@ impl Message {
                 w.u32(*t);
                 PONG
             }
+            Message::StoryAsk => STORY_ASK,
+            Message::StoryIs { id, size } => {
+                w.0.extend(id);
+                w.u32(*size);
+                STORY_IS
+            }
+            Message::StoryGet { id, index } => {
+                w.0.extend(id);
+                w.u32(*index);
+                STORY_GET
+            }
+            Message::StoryPart { id, index, bytes } => {
+                w.0.extend(id);
+                w.u32(*index);
+                w.0.extend(&bytes[..bytes.len().min(crate::story::PART)]);
+                STORY_PART
+            }
         };
         (kind, w.0)
     }
@@ -487,6 +520,26 @@ impl Message {
             BYE => Message::Bye,
             PING => Message::Ping(r.u32()?),
             PONG => Message::Pong(r.u32()?),
+            STORY_ASK => Message::StoryAsk,
+            STORY_IS => Message::StoryIs {
+                id: r.take()?,
+                size: r.u32()?,
+            },
+            STORY_GET => Message::StoryGet {
+                id: r.take()?,
+                index: r.u32()?,
+            },
+            STORY_PART => {
+                let (id, index) = (r.take()?, r.u32()?);
+                if r.0.len() > crate::story::PART {
+                    return None;
+                }
+                Message::StoryPart {
+                    id,
+                    index,
+                    bytes: r.0.to_vec(),
+                }
+            }
             _ => return None,
         })
     }
@@ -499,6 +552,23 @@ mod tests {
     fn round(m: Message) {
         let (kind, body) = m.encode();
         assert_eq!(Message::decode(kind, &body), Some(m));
+    }
+
+    #[test]
+    fn the_storys_messages_come_back_as_sent() {
+        round(Message::StoryAsk);
+        round(Message::StoryIs { id: [7; 16], size: 377_296 });
+        round(Message::StoryGet { id: [7; 16], index: 368 });
+        round(Message::StoryPart {
+            id: [7; 16],
+            index: 368,
+            bytes: vec![9; crate::story::PART],
+        });
+        round(Message::StoryPart { id: [7; 16], index: 0, bytes: Vec::new() });
+        // A part larger than parts are is none.
+        let (kind, mut body) = Message::StoryPart { id: [7; 16], index: 1, bytes: vec![1; 8] }.encode();
+        body.extend(vec![0u8; crate::story::PART]);
+        assert_eq!(Message::decode(kind, &body), None);
     }
 
     fn driving() -> PlayerState {
