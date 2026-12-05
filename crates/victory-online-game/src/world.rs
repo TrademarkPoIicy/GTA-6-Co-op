@@ -368,6 +368,9 @@ struct Avatar {
     health_set_ms: f64,
     dead_here_ms: Option<f64>,
     was_dead: bool,
+    /// How many times the log has said what befell this stand-in's health
+    /// (it says so a limited number of times).
+    noted: u8,
     /// One of the host's people, not a player (nothing is said of it in
     /// the log): their number among the host's people. What is done to
     /// their stand-in here is told to the host's game, which does it to
@@ -403,6 +406,7 @@ impl Avatar {
             health_set_ms: f64::MIN,
             dead_here_ms: None,
             was_dead: false,
+            noted: 0,
             of_the_crowd: false,
             crowd_number: 0,
         }
@@ -433,6 +437,10 @@ impl Avatar {
                 call(Native::SetEntityInvincible, Args::new().entity(id).flag(!wanted));
                 self.hurtable = wanted;
                 self.health = None;
+                if wanted && !self.of_the_crowd {
+                    let health = call(Native::GetEntityHealth, Args::new().entity(id)).map(|r| r[0] as i32);
+                    tracing::info!(player = %self.name, ?health, theirs = state.health, "online: they can be hurt here now");
+                }
             }
             if !wanted {
                 return false;
@@ -465,16 +473,20 @@ impl Avatar {
                 // is the hit (their game says whether that kills them).
                 if let Some(before) = self.health.take()
                     && before > 0
-                    && call(
+                {
+                    let by_me = call(
                         Native::HasEntityBeenDamagedByEntity,
                         Args::new().entity(id).entity(me).flag(true).flag(true),
                     )
-                    .is_some_and(|r| r[0] & 1 != 0)
-                {
-                    let amount = before.min(i32::from(u16::MAX)) as u16;
-                    self.tell_hit(amount);
-                    if !self.of_the_crowd {
-                        tracing::info!(player = %self.name, amount, "online: this player struck them down");
+                    .is_some_and(|r| r[0] & 1 != 0);
+                    if by_me {
+                        let amount = before.min(i32::from(u16::MAX)) as u16;
+                        self.tell_hit(amount);
+                        if !self.of_the_crowd {
+                            tracing::info!(player = %self.name, amount, "online: this player struck them down");
+                        }
+                    } else if !self.of_the_crowd {
+                        tracing::info!(player = %self.name, before, "online: their stand-in died here, not by this player: not told");
                     }
                 }
                 // The player lives (again, or still: what killed the
@@ -511,6 +523,12 @@ impl Avatar {
                     if !self.of_the_crowd {
                         tracing::info!(player = %self.name, amount, "online: this player hurt them");
                     }
+                } else if !self.of_the_crowd && self.noted < NOTED_AT_MOST {
+                    // Said a limited number of times: what else befalls a
+                    // stand-in here is not told to its player, and this
+                    // line is how a session's log shows it happened.
+                    self.noted += 1;
+                    tracing::info!(player = %self.name, before, here, "online: their stand-in lost health here, not by this player: not told");
                 }
             }
             self.health = Some(here);
@@ -521,6 +539,9 @@ impl Avatar {
                 set_health(theirs);
                 let after = call(Native::GetEntityHealth, Args::new().entity(id)).map_or(theirs, |r| r[0] as i32);
                 if after < theirs {
+                    if self.health_cap != Some(after) && !self.of_the_crowd {
+                        tracing::info!(player = %self.name, theirs, takes = after, "online: their stand-in takes less health than they have");
+                    }
                     self.health_cap = Some(after);
                 }
                 self.health = Some(after);
@@ -1143,6 +1164,9 @@ unsafe fn sample(
 const STAND_IN_BACK_MS: f64 = 2_500.0;
 /// A stand-in's health is set to its player's at most this often.
 const HEALTH_SET_EVERY_MS: f64 = 400.0;
+/// How many times the log says of one stand-in that it lost health here
+/// by something other than this game's player.
+const NOTED_AT_MOST: u8 = 40;
 
 /// The name-hash the title knows its named things by (blip styles among
 /// them): of the name in small letters.

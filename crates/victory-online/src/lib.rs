@@ -29,8 +29,7 @@ pub use proto::{Gait, Member, PlayerState, VehicleState, Via, WorldState, flag};
 pub const NAME: &str = "GTA 6 Co-op";
 
 /// The name as the small tag in the game says it: the game it is in needs
-/// no naming there, and the tag is to stay about as wide as the game's
-/// clock it sits under.
+/// no naming there, and the tag is to stay small.
 pub const TAG: &str = "Co-op";
 
 /// What the player chose.
@@ -64,7 +63,7 @@ pub struct Settings {
     /// without a second game.
     pub test: bool,
     /// The indicator in the game (`VICTORY_ONLINE_INDICATOR`; shown unless
-    /// 0): a small sign under the clock of the game's map that says where
+    /// 0): a small sign at the top middle of the game's picture that says where
     /// the session stands.
     pub indicator: bool,
     /// The host's clock and weather for everyone (`VICTORY_ONLINE_CLOCK`;
@@ -320,8 +319,7 @@ pub enum Mood {
 }
 
 impl Status {
-    /// What the indicator in the game says of this, kept as short as the
-    /// game's own clock it sits under: the name, and after it the number of
+    /// What the indicator in the game says of this, kept short: the name, and after it the number of
     /// players in the session ("Co-op · 2"), "…" on the way in, "!" when
     /// something is wrong (what, the app's window or the menu says); the
     /// dot's colour says the rest. `always`: say so too when no session is

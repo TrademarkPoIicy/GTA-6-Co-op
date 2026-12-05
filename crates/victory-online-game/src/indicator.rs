@@ -1,20 +1,15 @@
-//! The indicator in the game: a small tag under the clock of the game's own
-//! map that says the co-op is there and how the session stands: a dot (green in
-//! a session, amber on the way in, red when something is wrong, grey with
-//! no session), the name, and the number of players in the session ("Co-op ·
-//! 2"). For a few seconds it says instead who has just joined or left
-//! ("+Ann", "−Bo").
+//! The indicator in the game: a small tag at the top middle of the game's
+//! picture that says the co-op is there and how the session stands: a dot
+//! (green in a session, amber on the way in, red when something is wrong,
+//! grey with no session), the name, and the number of players in the session
+//! ("Co-op · 2"). For a few seconds it says instead who has just joined or
+//! left ("+Ann", "−Bo").
 //!
-//! It is made to look like the game's clock (the same rounded, see-through
-//! grey shape, the same plain white letters with a thin dark line round
-//! them), a little smaller than it, and sits right under it with its end
-//! under the clock's end, so that it reads as a small part of the game's
-//! own interface. It comes and goes with the game's clock: the game shows
-//! its clock (with its bars and the money) for some seconds when the player
-//! brings the HUD up with the pad's down, and the tag is there just then.
-//! Who joined or left is said the next time it is there. (Where it cannot
-//! be told whether the clock is up, on another build of the title, the tag
-//! is there all the time.)
+//! It is made to look like the clock of the game's own map (the same
+//! rounded, see-through grey shape, the same plain white letters with a thin
+//! dark line round them), a little smaller than it, so that it reads as a
+//! small part of the game's own interface. It is there all the time, on foot
+//! and in a car alike.
 //!
 //! It is a window of its own laid over the game's, not something the game
 //! draws: it works the same on every layer, takes no clicks and no keys, and
@@ -46,8 +41,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
-/// How often the indicator looks at the session, at the game's window and
-/// at whether the game's clock is up.
+/// How often the indicator looks at the session and at the game's window.
 const EVERY_MS: u32 = 100;
 /// How long a join or a leave is said, from when it is first on the screen.
 const NEWS_FOR: Duration = Duration::from_secs(5);
@@ -56,22 +50,16 @@ const NAME_AT_MOST: usize = 10;
 /// The game's window is at least this large (smaller ones are not it).
 const SMALLEST: (i32, i32) = (320, 200);
 
-/// The game's picture the measures below were taken on: 2560 by 1440, with
-/// the game's map shown (it is at the picture's left foot, the clock in its
-/// right top corner). On a picture of another size everything is in
-/// proportion.
-const PICTURE: (i32, i32) = (2560, 1440);
-/// The game's own clock on that picture: its right end and its foot (its
-/// top is at 1189: it is 31 high, with letters of 21).
-const CLOCK_RIGHT: i32 = 434;
-const CLOCK_FOOT: i32 = 1220;
-/// The room between the clock and the sign under it.
-const UNDER_BY: i32 = 6;
-/// The left edge of the game's map: a sign too long to end under the
-/// clock's end starts here instead.
-const MAP_LEFT: i32 = 43;
+/// The height of the game's picture the measures below were taken on (2560
+/// by 1440). On a picture of another height everything is in proportion.
+const PICTURE_HEIGHT: i32 = 1440;
+/// The room between the picture's top edge and the sign: it stands level
+/// with the first row of the game's own bars (top left) and its money (top
+/// right).
+const FROM_TOP: i32 = 35;
 /// The sign's own height and the height of its letters: a little smaller
-/// than the clock's (31 and 21), which it sits under.
+/// than those of the game's clock (31 and 21 on that picture), whose look
+/// it has.
 const SIGN_HEIGHT: i32 = 26;
 const LETTERS: i32 = 17;
 /// The clock's ground: its colour, and how solid it is (of 255): a quarter,
@@ -97,11 +85,10 @@ struct Look {
     /// The height of its letters and of the whole sign, in pixels.
     letters: i32,
     height: i32,
-    /// Where it is on the screen: its top, where its right end is (under
-    /// the clock's), and the furthest left it may start.
+    /// Where it is on the screen: its top, and its middle from left to
+    /// right (the picture's).
     top: i32,
-    right: i32,
-    left_most: i32,
+    middle: i32,
 }
 
 /// What changes between two looks at the session.
@@ -109,7 +96,7 @@ struct Watch {
     /// The others in the session at the last look, once in one.
     others: Option<Vec<String>>,
     /// Who came or went, and since when that is on the screen (not yet,
-    /// while the sign is hidden: it waits to be seen).
+    /// while the sign is hidden behind another window: it waits to be seen).
     news: Option<(String, Option<Instant>)>,
     /// What is shown, if it is.
     shown: Option<Look>,
@@ -168,34 +155,24 @@ struct Placed {
     /// The height of its letters, and its own.
     letters: i32,
     height: i32,
-    /// Its top (a little under the clock's foot), where its right end is
-    /// (under the clock's), and the furthest left it may start (the map's
-    /// edge).
+    /// Its top (a little under the picture's top edge) and its middle from
+    /// left to right (the picture's).
     top: i32,
-    right: i32,
-    left_most: i32,
+    middle: i32,
 }
 
 fn placed(client: (i32, i32)) -> Placed {
-    let scaled = |measure: i32, of: i32, whole: i32| {
-        ((i64::from(measure) * i64::from(of) * 2 + i64::from(whole)) / (i64::from(whole) * 2)) as i32
+    // In proportion to the picture's height, to the nearest pixel.
+    let scaled = |measure: i32| {
+        ((i64::from(measure) * i64::from(client.1) * 2 + i64::from(PICTURE_HEIGHT)) / (i64::from(PICTURE_HEIGHT) * 2))
+            as i32
     };
-    let across = |measure: i32| scaled(measure, client.0, PICTURE.0);
-    let down = |measure: i32| scaled(measure, client.1, PICTURE.1);
     Placed {
-        letters: down(LETTERS).max(10),
-        height: down(SIGN_HEIGHT).max(15),
-        top: down(CLOCK_FOOT + UNDER_BY),
-        right: across(CLOCK_RIGHT),
-        left_most: across(MAP_LEFT),
+        letters: scaled(LETTERS).max(10),
+        height: scaled(SIGN_HEIGHT).max(15),
+        top: scaled(FROM_TOP),
+        middle: client.0 / 2,
     }
-}
-
-/// Where a sign `width` wide starts: so that it ends at `right`, unless
-/// that would start it left of `left_most` (then it starts there, and ends
-/// further right).
-fn starts_at(width: i32, right: i32, left_most: i32) -> i32 {
-    (right - width).max(left_most)
 }
 
 /// How much of each pixel the dark line round the letters covers, from how
@@ -462,7 +439,7 @@ unsafe fn draw(window: HWND, look: &Look) -> Option<((i32, i32), i32)> {
                 }
             }
             let place = POINT {
-                x: starts_at(width, look.right, look.left_most),
+                x: look.middle - width / 2,
                 y: look.top,
             };
             let size = SIZE {
@@ -529,9 +506,7 @@ unsafe fn look(window: HWND, watch: &mut Watch) {
         } else {
             None
         };
-        // It goes with the game's clock: not there while the clock is not.
-        let with_the_clock = crate::hud_up() != Some(false);
-        let where_ = if said.is_some() && with_the_clock && in_front() { game_window(window) } else { None };
+        let where_ = if said.is_some() && in_front() { game_window(window) } else { None };
         let (Some(Indicator { mood, mut text }), Some((corner, client))) = (said, where_) else {
             if watch.shown.take().is_some() {
                 ShowWindow(window, SW_HIDE);
@@ -551,8 +526,7 @@ unsafe fn look(window: HWND, watch: &mut Watch) {
             letters: at.letters,
             height: at.height,
             top: corner.1 + at.top,
-            right: corner.0 + at.right,
-            left_most: corner.0 + at.left_most,
+            middle: corner.0 + at.middle,
         };
         if watch.shown.as_ref() == Some(&next) {
             return;
@@ -753,32 +727,26 @@ mod tests {
     }
 
     #[test]
-    fn the_sign_goes_under_the_clock_at_every_size() {
+    fn the_sign_goes_to_the_top_middle_at_every_size() {
         // On the picture it was measured on: a little smaller than the
-        // clock (31 high, letters of 21), six pixels under it, ending where
-        // it ends.
-        let at = placed(PICTURE);
-        assert_eq!((at.letters, at.height, at.top, at.right, at.left_most), (17, 26, 1226, 434, 43));
+        // game's clock (31 high, letters of 21), level with the top row of
+        // the game's own interface, in the middle.
+        let at = placed((2560, 1440));
+        assert_eq!((at.letters, at.height, at.top, at.middle), (17, 26, 35, 1280));
         assert!(at.height < 31 && at.letters < 21);
         // In proportion on others, and never too small to read.
         let small = placed((1280, 720));
-        assert_eq!((small.letters, small.height, small.top, small.right), (10, 15, 613, 217));
+        assert_eq!((small.letters, small.height, small.top, small.middle), (10, 15, 18, 640));
         let middle = placed((1920, 1080));
-        assert_eq!((middle.letters, middle.height), (13, 20));
+        assert_eq!((middle.letters, middle.height, middle.top), (13, 20, 26));
         let large = placed((3840, 2160));
-        assert_eq!((large.letters, large.height, large.top, large.right), (26, 39, 1839, 651));
+        assert_eq!((large.letters, large.height, large.top, large.middle), (26, 39, 53, 1920));
+        // A wide picture: still by its height, still in its middle.
+        let wide = placed((3440, 1440));
+        assert_eq!((wide.height, wide.top, wide.middle), (26, 35, 1720));
         for client in [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160), (1024, 768)] {
             let at = placed(client);
-            assert!(at.letters < at.height && at.left_most < at.right, "{client:?}");
+            assert!(at.letters < at.height && at.top > 0, "{client:?}");
         }
-    }
-
-    #[test]
-    fn a_long_sign_starts_at_the_maps_edge() {
-        // A short one ends under the clock's end.
-        assert_eq!(starts_at(103, 434, 43), 331);
-        // A long one starts at the map's edge and ends further right.
-        assert_eq!(starts_at(417, 434, 43), 43);
-        assert_eq!(starts_at(900, 434, 43), 43);
     }
 }

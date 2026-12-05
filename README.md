@@ -26,16 +26,16 @@ join (the host's address, the port, a name, the session's password). Every
 player runs it, the host too; each game then shows the others, and what
 each player does goes both ways through the host.
 
-While it is there, a small tag under the clock of the game's map (at the
-left foot of the picture) says so: a dot (green in a session, amber on the
-way in, red when something is wrong, grey with no session), the name, and
-how many players are in the session ("Co-op · 2"); for a few seconds, who
-joined or left ("+Ann", "−Bo"). It is made to look like the game's clock, a
-little smaller, and comes and goes with it: the game shows its clock for
-some seconds when you bring its HUD up (the pad's down), and the tag is
-there just then (since 0.11.0; seen in the real game in a car: on foot the
-tag does not show yet). It takes no clicks and no keys. (It lies over the game's window: a game in
-exclusive full screen on Windows hides it.)
+While it is there, a small tag at the top middle of the game's picture says
+so: a dot (green in a session, amber on the way in, red when something is
+wrong, grey with no session), the name, and how many players are in the
+session ("Co-op · 2"); for a few seconds, who joined or left ("+Ann",
+"−Bo"). It is made to look like the clock of the game's map, a little
+smaller, and is there all the time, on foot and in a car (in the source
+since 0.11.1; in the release 0.11.0 it sits under the game's clock and
+shows only with it, which on foot it does not). It takes no clicks and no
+keys. (It lies over the game's window: a game in exclusive full screen on
+Windows hides it.)
 
 **The host's story.** A host can share their story with those who join:
 the app sends a copy of the host's newest save (the story's progress, the
@@ -152,10 +152,10 @@ player and a server on the same PC), 5 December 2026, version 0.9.0:
   of day), and when that game was closed the player's own saves came back
   by themselves, every file as before.
 
-The tag under the game's clock has been seen in the real game in its
-final form (0.11.0, "Co-op · 1" under the clock, in a car), and coming and
-going with the clock there. On foot it does not show yet: the game keeps
-its clock's state somewhere else then, not yet found.
+The tag has been seen in the real game as 0.11.0 has it ("Co-op · 1" under
+the game's clock, in a car, coming and going with the clock; on foot it did
+not show). Since 0.11.1 it is at the top middle of the picture all the
+time: that has been seen on the stand-in only.
 
 On stand-ins for a running game (`tools/online/dev/standin.sh`) the same is
 tried from end to end at every change, with two stand-ins handing the

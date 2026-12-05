@@ -386,7 +386,7 @@ mod app {
             "VICTORY_ONLINE_CLOCK={}\n",
             u8::from(or("clock", "y") != "n")
         ));
-        // The sign under the game's clock: there unless `indicator=n` is
+        // The sign at the top middle of the game's picture: there unless `indicator=n` is
         // written into the kept answers (sixm.txt).
         session.push_str(&format!(
             "VICTORY_ONLINE_INDICATOR={}\n",
@@ -652,7 +652,7 @@ mod app {
         // whether the player asked to move into it.
         let (mut story_said, mut offered, mut moving) = (String::new(), String::new(), false);
         let mut saves_told = saves.is_some();
-        println!("In the game, bring the HUD up (the pad's down): the small tag under the clock shows it is on, a green dot and the number of players.");
+        println!("In the game, the small tag at the top middle of the screen shows it is on: a green dot and the number of players.");
         println!("Press Enter to leave the session and close.\n");
         loop {
             let now = std::fs::read_to_string(&status).unwrap_or_default();

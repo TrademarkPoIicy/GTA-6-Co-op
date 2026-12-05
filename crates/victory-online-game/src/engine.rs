@@ -70,9 +70,6 @@ sites! {
     ScriptNow = 0x4f6_1e80, [0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x30, 0x48, 0x8d, 0x7c, 0x24, 0x2c];
     LockEnter = 0x4b40, [0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x28, 0x8b, 0x69, 0x1c];
     LockLeave = 0x4d9_dab0, [0x48, 0x8b, 0x01, 0xff, 0x49, 0x10, 0x75, 0x2a];
-    // Not a function's beginning: the instruction that takes the table of
-    // the interface's states from where `UI_STATES` says it is.
-    UiStates = 0x1cb_fa4a, [0x48, 0x8b, 0x15, 0x3f, 0xe1, 0x81, 0x05, 0x44, 0x8d, 0x40, 0x01];
 }
 
 /// The script lock, and the pool of the world's vehicles.
@@ -92,18 +89,6 @@ const MODEL_KEY: usize = 0x60;
 const KIND_VEHICLE: u8 = 2;
 /// A model number that is none.
 const NO_MODEL: u32 = 0x3f_ffff;
-
-/// The title's table of the states of its interface: where its entries are
-/// kept and how many there are. An entry is a state's name (a hash) and, in
-/// the next four bytes, whether it is on. (`Site::UiStates` is the title's
-/// own instruction that reads the table there.)
-const UI_STATES: usize = 0x74d_db90;
-const UI_STATES_COUNT: usize = 0x74d_db98;
-/// The state that is on while the game's HUD is brought up: its clock, its
-/// bars and the money, for some eleven seconds after the pad's down, or
-/// until the pad's down again. Found by reading a running game's memory
-/// with the HUD up and down (tools/online/dev/memdiff.py), 5 December 2026.
-const HUD_UP: u32 = 0xa229_9e97;
 
 static BASE: AtomicUsize = AtomicUsize::new(0);
 static SIZE: AtomicUsize = AtomicUsize::new(0);
@@ -210,33 +195,6 @@ unsafe fn locked<R>(work: impl FnOnce() -> R) -> R {
         at::<Lock>(Site::LockLeave)(lock);
         out
     }
-}
-
-/// Whether the state `name` is on, in the title's table of its interface's
-/// states; `None` if the table has no such state.
-fn state_in(table: &[[u32; 2]], name: u32) -> Option<bool> {
-    table.iter().find(|entry| entry[0] == name).map(|entry| entry[1] != 0)
-}
-
-/// Whether the game's own HUD is brought up now (its clock is shown).
-/// `None` where that cannot be told: another build of the title, or a table
-/// that is not as expected.
-pub(crate) fn hud_up() -> Option<bool> {
-    if !has(Site::UiStates) {
-        return None;
-    }
-    let (base, size) = (BASE.load(Ordering::Relaxed), SIZE.load(Ordering::Relaxed));
-    if UI_STATES_COUNT + 2 > size {
-        return None;
-    }
-    let entries = read::<usize>(base + UI_STATES)?;
-    let count = usize::from(read::<u16>(base + UI_STATES_COUNT)?);
-    if count == 0 || count > 4096 || entries % 4 != 0 || !readable(entries, count * 8) {
-        return None;
-    }
-    // SAFETY: checked readable and aligned; plain numbers, only read.
-    let table = unsafe { std::slice::from_raw_parts(entries as *const [u32; 2], count) };
-    state_in(table, HUD_UP)
 }
 
 fn read<T: Copy>(at: usize) -> Option<T> {
@@ -729,15 +687,6 @@ mod tests {
         // A quarter turn, counter-clockwise from north: west.
         let m = upright([0.0; 3], std::f32::consts::FRAC_PI_2);
         assert!((m[4] + 1.0).abs() < 1e-6 && m[5].abs() < 1e-6, "{:?}", &m[4..7]);
-    }
-
-    #[test]
-    fn a_state_of_the_interface_is_found_by_its_name() {
-        let table = [[0x3e48_d700, 1], [HUD_UP, 0], [0xdb43_7ac6, 1]];
-        assert_eq!(state_in(&table, HUD_UP), Some(false));
-        let up = [[0x3e48_d700, 0], [HUD_UP, 1]];
-        assert_eq!(state_in(&up, HUD_UP), Some(true));
-        assert_eq!(state_in(&table[..1], HUD_UP), None);
     }
 
     #[test]

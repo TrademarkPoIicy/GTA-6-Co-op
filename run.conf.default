@@ -86,7 +86,7 @@ VICTORY_ONLINE_BESIDE=1
 # label: Host's clock and weather
 VICTORY_ONLINE_CLOCK=1
 
-# A small tag under the clock of the game's map while a session is asked
+# A small tag at the top middle of the picture while a session is asked
 # for: a dot for how it goes (green in a session, amber on the way in, red
 # when something is wrong), the name and how many players are in the session
 # ("Co-op - 2"), and for a few seconds who joined or left. 0 takes it away.

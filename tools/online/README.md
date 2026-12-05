@@ -29,7 +29,7 @@ without any of it.
    | Fighting between players | 1 (as it comes): players can hurt and kill each other; 0: not in your game, and not you |
    | Start beside the host | 1 (as it comes): joining, you are put about 5 m beside the host once; 0: you stay where you are |
    | Host's clock and weather | 1 (as it comes): everyone's game is kept at the host's time of day and weather; 0: each keeps its own |
-   | Indicator | 1 (as it comes): a small tag under the clock of the game's map while a session is asked for; 0: none |
+   | Indicator | 1 (as it comes): a small tag at the top middle of the picture while a session is asked for; 0: none |
    | Player name | what the others see |
    | Session password | the same word for everyone; only those who have it get in |
 
@@ -206,9 +206,8 @@ to attach, so save first.
 Every player runs it, the host too. Do not use it on a game started with
 the built-in version: one of the two is enough, and the second is refused.
 
-While its part is in the game, the indicator says so under the clock of
-the game's map, at the left foot of the picture: a small tag with a dot
-and the name. "Co-op" with a grey dot: there, no session. "Co-op · …" with an
+While its part is in the game, the indicator says so at the top middle of
+the game's picture: a small tag with a dot and the name. "Co-op" with a grey dot: there, no session. "Co-op · …" with an
 amber dot: on the way into one. "Co-op · 2" with a green dot: in a session
 of two players (a host's game and a joined one alike). "Co-op · !" with a
 red dot: something is wrong; the app's window says what. For a few seconds
@@ -400,11 +399,10 @@ weather, and a joined game was set to a told clock (night at 03:00).
 
 ## The indicator
 
-So that a player in the game can tell that it is on: a small tag right
-under the clock of the game's own map (the map is at the left foot of the
-picture, its clock in its right top corner), there while a session is
-asked for (with the app: from the moment its part is in the game). It is
-kept as short as the clock: a dot for how it goes (green in a session,
+So that a player in the game can tell that it is on: a small tag at the
+top middle of the game's picture, there while a session is asked for (with
+the app: from the moment its part is in the game). It is kept short: a dot
+for how it goes (green in a session,
 amber on the way in, red when something is wrong, grey with no session),
 the name, and how many players are in the session ("Co-op · 2"; "Co-op · …"
 on the way in, "Co-op · !" when something is wrong, which the app's window
@@ -413,32 +411,27 @@ left it says that instead ("+Ann", "−Bo", a number in place of the name
 for several). The menu's **Indicator** row (`VICTORY_ONLINE_INDICATOR`)
 turns it off and on without touching the session.
 
-It is made to read as a small part of the game's own interface: under the
-clock and ending where the clock ends, on the same see-through grey ground
-with rounded ends, in the same plain white letters with a thin dark line
-round them, a little smaller than the clock (26 high with letters of 17 on
-a picture 1440 high, where the clock is 31 with letters of 21). The
-clock's place, size and colours were measured on a picture of the game
-(2560 by 1440) and are kept in proportion on a picture of another size.
-It comes and goes with the game's clock. The pad's down button brings the
-game's HUD up (its clock, its bars and the money) for some eleven seconds,
-or until it is pressed again; the tag is there exactly then, and at no
-other time, clear of the game's bars at the top left and of its money at
-the top right. (The map itself can stay up without the clock, in a car:
-the tag goes with the clock, not with the map.) Who joined or left while
-it was away is said the next time it is there. Whether the HUD is up is
-read from the game's own table of its interface's states; on a build of
-the game where that table is not where it is known to be, the tag is there
-all the time instead.
+It is made to read as a small part of the game's own interface: it has the
+look of the clock of the game's map, the same see-through grey ground with
+rounded ends and the same plain white letters with a thin dark line round
+them, a little smaller than that clock (26 high with letters of 17 on a
+picture 1440 high, where the clock is 31 with letters of 21). The clock's
+size and colours were measured on a picture of the game (2560 by 1440);
+the tag's size is kept in proportion to the picture's height. It sits in
+the middle at the picture's top, level with the first row of the game's
+bars at the top left and its money at the top right, and it is there all
+the time, on foot and in a car alike. (Until 0.11.0 it sat under the
+game's clock and came and went with it. That was read from a state of the
+game's interface which turned out to follow the clock only in a car, so on
+foot the tag never showed.) Who joined or left while the game was not the
+window in front is said the next time it is.
 
 It is drawn by a window of its own over the game's, the same way on every
 layer; the game does not draw it. Its picture says for every pixel how
 much of the game shows through, and its letters are drawn larger and
 shrunk, which is what makes its round ends and its letters smooth at every
 size. It never becomes the active window and the mouse passes through it.
-A game in exclusive full screen on Windows would hide it, and a game whose
-picture is shown with black bars at the sides has it a little off the
-clock.
+A game in exclusive full screen on Windows would hide it.
 
 ## How the others are placed in time
 
