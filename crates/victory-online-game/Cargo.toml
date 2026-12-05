@@ -1,6 +1,6 @@
 [package]
 name = "victory-online-game"
-description = "SixM, the game side: reads the player's state from the running title and shows the other players in it. Used by the layer (built in) and by the app that attaches to a running game."
+description = "GTA 6 Co-op (SixM), the game side: reads the player's state from the running title and shows the other players in it. Used by the layer (built in) and by the app that attaches to a running game."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

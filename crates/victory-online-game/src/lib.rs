@@ -1,4 +1,4 @@
-//! SixM, the game side: a seat among the title's scripts.
+//! GTA 6 Co-op (SixM), the game side: a seat among the title's scripts.
 //!
 //! Story mode, shared: each player runs their own game, and this shows the
 //! others in it. The title itself stays without a network: what travels

@@ -1,20 +1,21 @@
 # GTA 6 Co-op
 
-The app is called SixM. Story mode shared between friends. Each player runs
-their own game on their own PC, and the layer shows the others in it,
-walking and driving. The game itself is given no network (the layer keeps it
+Story mode shared between friends. Each player runs their own game on their
+own PC, and the layer shows the others in it, walking and driving. The game itself is given no network (the layer keeps it
 offline, as it always has); what travels between players is the layer's own,
 sealed with the session's password, to a session one of the players hosts.
 
 This repository is [VIctory xmem](https://github.com/lobomfz/VIctory-xmem)
 (itself [VIctory](https://github.com/Marvisak/VIctory) for Linux with an AMD
-card) with SixM built in. It contains source code only: nothing of the game.
+card) with this co-op built in. It contains source code only: nothing of the game.
 Every player needs their own lawfully obtained copy, the same build.
 
 (Until version 0.10.0 the project was called "The Beginning of 6M" and its
-app 6M; this page was then called SixM for a short while. The install lines
-below replace an install of the old name; the lines of those times lead
-here too.)
+app 6M; then, for a day, SixM. The app's files and its folder still carry
+that name, and in the release 0.10.0 its window and its tag in the game say
+SixM too: "GTA 6 Co-op" and "Co-op" there are in the source since 0.11.0.
+The install lines below replace an install of the 6M name; the lines of
+those times lead here too.)
 
 ## Install
 
@@ -30,7 +31,7 @@ each player does goes both ways through the host.
 While it is there, a small tag under the clock of the game's map (at the
 left foot of the picture) says so: a dot (green in a session, amber on the
 way in, red when something is wrong, grey with no session), the name, and
-how many players are in the session ("SixM · 2"); for a few seconds, who
+how many players are in the session ("Co-op · 2"); for a few seconds, who
 joined or left ("+Ann", "−Bo"). It is made to look like the game's clock, a
 little smaller, and comes and goes with it: the game shows its clock for
 some seconds when you bring its HUD up (the pad's down), and the tag is
@@ -76,15 +77,15 @@ game, alone with a test player (see "Where it stands" for what was seen);
 two full games together and Windows have not. The app changes the running
 game's code to attach, so save first: a crash is possible.
 
-**Linux**, one line: the app (in `~/SixM/SixM`), with a "SixM" icon in the
-applications menu and on the desktop:
+**Linux**, one line: the app (in `~/SixM/SixM`), with a "GTA 6 Co-op" icon in
+the applications menu and on the desktop:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/online/get.sh | bash
 ```
 
 **Windows**, one line (PowerShell): the app (in `%LOCALAPPDATA%\SixM`), with
-a "SixM" icon on the desktop:
+a "GTA 6 Co-op" icon on the desktop:
 
 ```powershell
 irm https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/online/get.ps1 | iex
@@ -95,7 +96,7 @@ irm https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/onl
 The layer in this repository (Linux, AMD card) also has it built in, with
 Online rows in the game's F1 menu. Give the install line your set-up
 VIctory xmem checkout; it then also builds the game program and makes a
-"SixM (xmem build)" desktop icon:
+"GTA 6 Co-op (xmem build)" desktop icon:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/online/get.sh | XMEM_GAME=/path/to/xmem bash

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# SixM: the one-line install for Linux.
+# GTA 6 Co-op: the one-line install for Linux.
 #
 #   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/online/get.sh | bash
 #
-# gets the app into ~/SixM/SixM, with a "SixM" icon in the applications menu
+# gets the app into ~/SixM/SixM, with a "GTA 6 Co-op" icon in the applications
+# menu
 # and on the desktop: start your game first, on whatever VIctory layer runs
 # it, load into the world, then the app; it finds the running game, attaches
 # to it, and asks whether to host or to join. It changes the running game's
@@ -13,7 +14,7 @@
 # the path of a working VIctory xmem checkout
 # (https://github.com/lobomfz/VIctory-xmem) and it also gets the source,
 # builds the game program with it built in against that checkout, and makes a
-# "SixM (xmem build)" icon:
+# "GTA 6 Co-op (xmem build)" icon:
 #
 #   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/online/get.sh | XMEM_GAME=/path/to/xmem bash
 #
@@ -23,22 +24,23 @@
 # icons. Nothing of the game is downloaded or included: only this
 # project's own programs.
 #
-# The project was called "The Beginning of 6M" before, and its app 6M: an
+# The app's files and its folder keep the name the project went by for a
+# day, SixM. Before that it was "The Beginning of 6M", and its app 6M: an
 # install of that name (in ~/6M) is replaced by this one, and the answers it
 # kept carry over.
 set -euo pipefail
 repo=${SIXM_REPO:-TrademarkPoIicy/GTA-6-Co-op}
 dest=${SIXM_HOME:-$HOME/SixM}
-need() { command -v "$1" > /dev/null || { echo "SixM: this needs $1 installed"; exit 1; }; }
+need() { command -v "$1" > /dev/null || { echo "GTA 6 Co-op: this needs $1 installed"; exit 1; }; }
 need curl
 if [ "$(uname -s)" != Linux ] || [ "$(uname -m)" != x86_64 ]; then
-  echo "SixM: this installer is for 64-bit Linux (on Windows, see the README)"; exit 1
+  echo "GTA 6 Co-op: this installer is for 64-bit Linux (on Windows, see the README)"; exit 1
 fi
 mkdir -p "$dest"
 # The app: the program, the part it puts into the running game, the script
 # that runs them inside the game's own Wine, and the small program that
 # moves saves by hand. Only those four files are taken out of the download.
-echo "SixM: getting the app into $dest/SixM"
+echo "GTA 6 Co-op: getting the app into $dest/SixM"
 need tar
 curl -fL --progress-bar -o "$dest/SixM-linux.tar.gz.new" "https://github.com/$repo/releases/latest/download/SixM-linux.tar.gz"
 tar -xzf "$dest/SixM-linux.tar.gz.new" -C "$dest" --no-same-owner SixM/SixM.exe SixM/sixm_hook.dll SixM/SixM.sh SixM/SixM-saves
@@ -68,11 +70,11 @@ if [ -d "$before/6M" ] && [ "$before" != "$dest" ]; then
       "$before/bin/6M-test-player-linux" "$before/bin/6M-server-linux"
     rmdir "$before/bin" 2> /dev/null || true
     rmdir "$before" 2> /dev/null || true
-    echo "SixM: the earlier install (6M, in $before) is replaced by this one"
+    echo "GTA 6 Co-op: the earlier install (6M, in $before) is replaced by this one"
   fi
 fi
 # The launcher: in the applications menu (every desktop has one: look for
-# "SixM") and on the desktop itself, with the icon. A terminal opens with
+# "GTA 6 Co-op") and on the desktop itself, with the icon. A terminal opens with
 # it, since it asks its questions there.
 terminal=$(command -v ptyxis || command -v gnome-terminal || command -v kgx || command -v konsole \
   || command -v xfce4-terminal || command -v alacritty || command -v kitty || command -v foot || command -v xterm || true)
@@ -129,13 +131,13 @@ if [ "${SIXM_DESKTOP:-1}" != 0 ]; then
       if command -v gio > /dev/null; then gio set -t string "$entry" metadata::trusted true 2> /dev/null || true; fi
     done
   }
-  launcher SixM.desktop "SixM" \
+  launcher SixM.desktop "GTA 6 Co-op" \
     "Start your game first, on any VIctory layer, then this: it attaches to the running game and hosts or joins a session." \
     "$dest/SixM/SixM.sh"
   # The icons of the project's earlier name.
   rm -f "$apps/6M-app.desktop" "$desktop/6M-app.desktop" "$apps/6M-test-player.desktop" "$desktop/6M-test-player.desktop"
   if command -v update-desktop-database > /dev/null; then update-desktop-database "$apps" 2> /dev/null || true; fi
-  launchers="in the applications menu (look for \"SixM\") and on the desktop ($desktop)"
+  launchers="in the applications menu (look for \"GTA 6 Co-op\") and on the desktop ($desktop)"
 else
   launchers=
 fi
@@ -143,9 +145,9 @@ if [ -n "${XMEM_GAME:-}" ]; then
   need git
   need cargo
   if [ ! -x "$XMEM_GAME/run.sh" ] || [ ! -d "$XMEM_GAME/deps/msvc" ]; then
-    echo "SixM: $XMEM_GAME is not a set-up VIctory xmem checkout (run its ./setup.sh first)"; exit 1
+    echo "GTA 6 Co-op: $XMEM_GAME is not a set-up VIctory xmem checkout (run its ./setup.sh first)"; exit 1
   fi
-  echo "SixM: getting the source into $dest/src"
+  echo "GTA 6 Co-op: getting the source into $dest/src"
   if [ -d "$dest/src/.git" ]; then
     git -C "$dest/src" pull --ff-only
   else
@@ -155,12 +157,12 @@ if [ -n "${XMEM_GAME:-}" ]; then
   ln -sfn "$(cd "$XMEM_GAME" && pwd)/deps" "$dest/src/deps"
   XMEM_GAME=$(cd "$XMEM_GAME" && pwd) DESKTOP=${SIXM_DESKTOP:-1} "$dest/src/tools/online/install.sh" "$dest/app"
   echo
-  echo "SixM: installed. Start it with the \"SixM (xmem build)\" desktop icon or $dest/app/start.sh;"
+  echo "GTA 6 Co-op: installed. Start it with the \"GTA 6 Co-op (xmem build)\" desktop icon or $dest/app/start.sh;"
   echo "    in the game press F1: the first rows are Online (host or join)."
 fi
 echo
-echo "SixM: the app is in $dest/SixM. Start your game, load into the world, then"
-echo "    \"SixM\"${launchers:+ $launchers}, or $dest/SixM/SixM.sh"
+echo "GTA 6 Co-op: the app is in $dest/SixM. Start your game, load into the world, then"
+echo "    \"GTA 6 Co-op\"${launchers:+ $launchers}, or $dest/SixM/SixM.sh"
 if [ -n "$launchers" ]; then
   echo "    If the icon on the desktop will not start: right-click it, Allow Launching."
 fi

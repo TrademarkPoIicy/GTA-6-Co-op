@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SixM: the one-line uninstall for Linux.
+# GTA 6 Co-op: the one-line uninstall for Linux.
 #
 #   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/online/remove.sh | bash
 #
@@ -40,12 +40,12 @@ own_saves_back() {
   # A game that runs has that story in its memory and would save it over
   # the player's own: the saves are changed only while no game runs.
   if grep -qsE 'victory-image-|game_scarlett_master' /proc/[0-9]*/maps 2> /dev/null; then
-    echo "SixM: $placed is in place of your own saves, and your game is running."
+    echo "GTA 6 Co-op: $placed is in place of your own saves, and your game is running."
     echo "    Close the game (your own saves come back by themselves then), and run this again."
     echo "    Nothing was removed."
     exit 1
   fi
-  echo "SixM: $placed is in place of your own saves: putting yours back first."
+  echo "GTA 6 Co-op: $placed is in place of your own saves: putting yours back first."
   "$tool" back "$saves"
 }
 # One install, taken away by name: <its folder> <the app's folder in it>
@@ -81,7 +81,7 @@ take_away() {
   fi
 }
 if [ ! -d "$dest" ] && [ ! -d "$before" ]; then
-  echo "SixM: nothing at $dest"
+  echo "GTA 6 Co-op: nothing at $dest"
 fi
 # The saves first, for both installs, before anything is removed.
 if [ -d "$dest" ]; then own_saves_back "$dest/SixM" SixM-saves sixm.txt; fi
@@ -104,4 +104,4 @@ for where in "$apps" "$desktop" "$HOME/Desktop"; do
     if [ -f "$entry" ] && grep -qE "^Exec=.*($dest|$before)/" "$entry"; then remove "$entry"; fi
   done
 done
-if [ "$gone" = 1 ]; then echo "SixM: uninstalled."; else echo "SixM: nothing of it was installed here."; fi
+if [ "$gone" = 1 ]; then echo "GTA 6 Co-op: uninstalled."; else echo "GTA 6 Co-op: nothing of it was installed here."; fi

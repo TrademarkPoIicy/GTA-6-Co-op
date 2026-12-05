@@ -1,10 +1,11 @@
-# SixM: the one-line install for Windows (PowerShell).
+# GTA 6 Co-op: the one-line install for Windows (PowerShell).
 #
 #   irm https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/online/get.ps1 | iex
 #
 # puts the app (SixM.exe, the part it puts into the running game, and the
 # small program that moves saves) into %LOCALAPPDATA%\SixM, and makes an icon
-# on the desktop: "SixM".
+# on the desktop: "GTA 6 Co-op". (The files and the folder keep the name the
+# project went by for a day, SixM.)
 # Nothing else is put on the PC: no service, no registry entries, no start-up
 # item. To take it away again: the same line with remove.ps1 in place of
 # get.ps1.
@@ -20,14 +21,14 @@ $dest = Join-Path $env:LOCALAPPDATA 'SixM'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 
-Write-Host "SixM: getting the app into $dest"
+Write-Host "GTA 6 Co-op: getting the app into $dest"
 $zip = Join-Path $dest 'SixM-windows.zip'
 Invoke-WebRequest -UseBasicParsing -Uri "$latest/SixM-windows.zip" -OutFile $zip
 try {
     # The zip holds a folder, SixM, with the app's files.
     Expand-Archive -Force -Path $zip -DestinationPath $dest
 } catch {
-    Write-Host 'SixM: the files could not be replaced. Close the SixM window and run this again.'
+    Write-Host 'GTA 6 Co-op: the files could not be replaced. Close its window and run this again.'
     throw
 }
 Remove-Item $zip
@@ -58,7 +59,7 @@ if (Test-Path $beforeApp) {
     } else {
         try {
             Remove-Item -Recurse -Force $before
-            Write-Host "SixM: the earlier install (6M, in $before) is replaced by this one"
+            Write-Host "GTA 6 Co-op: the earlier install (6M, in $before) is replaced by this one"
         } catch {
             $beforeLeft = $true
         }
@@ -232,8 +233,9 @@ $shell = New-Object -ComObject WScript.Shell
 # The icons of the project's earlier name.
 Remove-Item (Join-Path $desktop '6M test player.lnk') -ErrorAction SilentlyContinue
 Remove-Item (Join-Path $desktop 'The Beginning of 6M.lnk') -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $desktop 'SixM.lnk') -ErrorAction SilentlyContinue
 $icons = @(
-    @{ Name = 'SixM'; Target = (Join-Path $dest 'SixM\SixM.exe'); About = 'Start your game first, then this: it attaches to the running game and hosts or joins a session.' }
+    @{ Name = 'GTA 6 Co-op'; Target = (Join-Path $dest 'SixM\SixM.exe'); About = 'Start your game first, then this: it attaches to the running game and hosts or joins a session.' }
 )
 foreach ($one in $icons) {
     $link = $shell.CreateShortcut((Join-Path $desktop ($one.Name + '.lnk')))
@@ -245,8 +247,8 @@ foreach ($one in $icons) {
 }
 
 Write-Host ''
-Write-Host 'SixM: installed. On your desktop:'
-Write-Host '    "SixM": start your game, load into the world, then open it.'
+Write-Host 'GTA 6 Co-op: installed. On your desktop:'
+Write-Host '    "GTA 6 Co-op": start your game, load into the world, then open it.'
 Write-Host "    The files are in $dest."
 Write-Host '    The app changes the running game''s code to attach: save first.'
 if ($beforeLeft) {

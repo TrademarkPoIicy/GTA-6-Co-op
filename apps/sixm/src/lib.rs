@@ -1,4 +1,4 @@
-//! SixM, the part that lives in the game: loaded into the
+//! GTA 6 Co-op (the app, SixM), the part that lives in the game: loaded into the
 //! running game by the app (`sixm`), on whatever layer runs the game. It
 //! finds the title's image, checks that it is the build it knows, seats the
 //! game side among the title's scripts (`victory-online-game`), and then
@@ -132,7 +132,7 @@ fn run() {
         }
     };
     victory_online_game::set_tune_file(folder.join(TUNE_FILE));
-    // The sign in the game that SixM is there, with a session or without.
+    // The sign in the game that the app is there, with a session or without.
     victory_online_game::show_indicator(true);
     let session = folder.join(SESSION_FILE);
     let (mut asked, mut stamp) = (Settings::default(), None);

@@ -1,4 +1,4 @@
-//! SixM, the app: started after the game, on whatever layer
+//! GTA 6 Co-op, the app (its files are called SixM): started after the game, on whatever layer
 //! runs it. It finds the running game, puts the game side into it
 //! (`sixm_hook.dll`, beside it), asks whether to host or to join and what is
 //! needed for that, and then says where the session stands until Enter ends
@@ -16,7 +16,7 @@
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("SixM is a Windows program: on Linux, SixM.sh runs it inside the running game's Wine.");
+    eprintln!("{} is a Windows program: on Linux, SixM.sh runs it inside the running game's Wine.", victory_online::NAME);
     std::process::exit(1);
 }
 
@@ -200,7 +200,7 @@ mod app {
                 GetExitCodeThread(thread, &mut code);
                 CloseHandle(thread);
                 if code == 0 {
-                    return Err("the game could not load SixM's file (sixm_hook.loaded.dll)");
+                    return Err("the game could not load the app's file (sixm_hook.loaded.dll)");
                 }
                 Ok(())
             })();
@@ -518,7 +518,7 @@ mod app {
         };
         let _ = std::fs::write(folder.join(RESULT_FILE), format!("{said}\n"));
         if !said.is_empty() && std::env::var_os("SIXM_QUIET").is_none() {
-            let (text, title) = (wide(&said), wide("SixM"));
+            let (text, title) = (wide(&said), wide(victory_online::NAME));
             // SAFETY: a plain message window.
             unsafe {
                 MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
@@ -556,7 +556,7 @@ mod app {
         {
             return watch_mode(&folder, process);
         }
-        println!("SixM {}", env!("CARGO_PKG_VERSION"));
+        println!("{} {}", victory_online::NAME, env!("CARGO_PKG_VERSION"));
         println!("Story mode with friends: start your game, load into the world, then this.\n");
         let started_at = std::time::SystemTime::now();
         let hook: PathBuf = folder.join(HOOK);
@@ -636,12 +636,12 @@ mod app {
                 return ExitCode::FAILURE;
             }
             if let Err(why) = load_into(process, &copy) {
-                eprintln!("SixM could not be put into the game: {why}");
+                eprintln!("{} could not be put into the game: {why}", victory_online::NAME);
                 wait_enter("Press Enter to close");
                 return ExitCode::FAILURE;
             }
         } else {
-            println!("SixM is in this game already: only the session changes.");
+            println!("{} is in this game already: only the session changes.", victory_online::NAME);
             write_whole(&session, &text);
         }
         // What the part in the game says, as it changes.
@@ -761,7 +761,7 @@ mod app {
         // The indicator's setting stays as the session had it.
         let sign = text.lines().find(|l| l.starts_with("VICTORY_ONLINE_INDICATOR=")).unwrap_or_default();
         write_whole(&session, &format!("VICTORY_ONLINE_SESSION=off\n{sign}\n"));
-        println!("left the session. SixM stays in the game, doing nothing, until the game closes.");
+        println!("left the session. {} stays in the game, doing nothing, until the game closes.", victory_online::NAME);
         if let Some(placed) = &placed {
             println!(
                 "You are still in {}'s story until you close the game; your own saves come back by themselves then.",

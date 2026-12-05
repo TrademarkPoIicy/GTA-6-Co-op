@@ -650,16 +650,18 @@ impl After {
     pub fn line(&self) -> String {
         match self {
             After::Placed(record) => format!(
-                "{0}'s story is in place (your own saves are set aside, safe). Start your game and press Continue: you are in {0}'s story. Then start SixM again and join {0}. When you close the game after that, your own saves come back by themselves.",
-                record.name
+                "{0}'s story is in place (your own saves are set aside, safe). Start your game and press Continue: you are in {0}'s story. Then start {1} again and join {0}. When you close the game after that, your own saves come back by themselves.",
+                record.name,
+                crate::NAME
             ),
             After::Back(record) => format!(
                 "Your own saves are back, every file as it was. (What you played of {}'s story is kept, set aside.)",
                 record.name
             ),
             After::Waiting(record) => format!(
-                "{0}'s story is in place and waiting: start your game and press Continue, then start SixM again and join {0}.",
-                record.name
+                "{0}'s story is in place and waiting: start your game and press Continue, then start {1} again and join {0}.",
+                record.name,
+                crate::NAME
             ),
             After::Nothing => String::new(),
         }

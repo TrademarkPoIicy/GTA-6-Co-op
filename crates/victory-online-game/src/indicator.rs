@@ -1,7 +1,7 @@
 //! The indicator in the game: a small tag under the clock of the game's own
-//! map that says SixM is there and how the session stands: a dot (green in
+//! map that says the co-op is there and how the session stands: a dot (green in
 //! a session, amber on the way in, red when something is wrong, grey with
-//! no session), the name, and the number of players in the session ("SixM ·
+//! no session), the name, and the number of players in the session ("Co-op ·
 //! 2"). For a few seconds it says instead who has just joined or left
 //! ("+Ann", "−Bo").
 //!

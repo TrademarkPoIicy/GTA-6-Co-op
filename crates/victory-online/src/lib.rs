@@ -23,6 +23,16 @@ use std::time::{Duration, Instant};
 pub use client::{Phase, View};
 pub use proto::{Gait, Member, PlayerState, VehicleState, Via, WorldState, flag};
 
+/// What the project is called, where a player reads it: the app's window,
+/// its notices, the icon. (The program's files keep the earlier name,
+/// SixM.)
+pub const NAME: &str = "GTA 6 Co-op";
+
+/// The name as the small tag in the game says it: the game it is in needs
+/// no naming there, and the tag is to stay about as wide as the game's
+/// clock it sits under.
+pub const TAG: &str = "Co-op";
+
 /// What the player chose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
@@ -312,7 +322,7 @@ pub enum Mood {
 impl Status {
     /// What the indicator in the game says of this, kept as short as the
     /// game's own clock it sits under: the name, and after it the number of
-    /// players in the session ("SixM · 2"), "…" on the way in, "!" when
+    /// players in the session ("Co-op · 2"), "…" on the way in, "!" when
     /// something is wrong (what, the app's window or the menu says); the
     /// dot's colour says the rest. `always`: say so too when no session is
     /// asked for (the app, which a player has just put into the game),
@@ -320,7 +330,7 @@ impl Status {
     /// there).
     pub fn indicator(&self, always: bool) -> Option<Indicator> {
         let say = |mood, after: &str| {
-            let text = if after.is_empty() { "SixM".to_owned() } else { format!("SixM \u{b7} {after}") };
+            let text = if after.is_empty() { TAG.to_owned() } else { format!("{TAG} \u{b7} {after}") };
             Some(Indicator { mood, text })
         };
         if !self.problem.is_empty() {
@@ -980,30 +990,30 @@ mod tests {
         // No session: nothing for the built-in version, the name from the app.
         assert_eq!(status.indicator(false), None);
         let quiet = status.indicator(true).expect("said");
-        assert_eq!((quiet.mood, quiet.text.as_str()), (Mood::Quiet, "SixM"));
+        assert_eq!((quiet.mood, quiet.text.as_str()), (Mood::Quiet, "Co-op"));
         status.mode = Mode::Host;
         status.phase = Phase::Connecting;
         let working = status.indicator(false).expect("said");
-        assert_eq!((working.mood, working.text.as_str()), (Mood::Working, "SixM \u{b7} \u{2026}"));
+        assert_eq!((working.mood, working.text.as_str()), (Mood::Working, "Co-op \u{b7} \u{2026}"));
         // In a session: how many players are in it, the host's game and a
         // joined one alike.
         status.phase = Phase::Joined;
         status.me = Some(0);
         status.members = vec![member(0, "Ann")];
         let alone = status.indicator(false).expect("said");
-        assert_eq!((alone.mood, alone.text.as_str()), (Mood::Good, "SixM \u{b7} 1"));
+        assert_eq!((alone.mood, alone.text.as_str()), (Mood::Good, "Co-op \u{b7} 1"));
         status.members.push(member(1, "Bo"));
-        assert_eq!(status.indicator(false).expect("said").text, "SixM \u{b7} 2");
+        assert_eq!(status.indicator(false).expect("said").text, "Co-op \u{b7} 2");
         assert_eq!(status.others(), ["Bo"]);
         status.mode = Mode::Join;
-        assert_eq!(status.indicator(false).expect("said").text, "SixM \u{b7} 2");
+        assert_eq!(status.indicator(false).expect("said").text, "Co-op \u{b7} 2");
         status.phase = Phase::Lost;
         assert_eq!(status.indicator(false).expect("said").mood, Mood::Working);
         // Something wrong: a mark and the red dot; what it is, the app's
         // window says.
         status.problem = "port 47600 could not be opened".to_owned();
         let bad = status.indicator(false).expect("said");
-        assert_eq!((bad.mood, bad.text.as_str()), (Mood::Bad, "SixM \u{b7} !"));
+        assert_eq!((bad.mood, bad.text.as_str()), (Mood::Bad, "Co-op \u{b7} !"));
     }
 
     #[test]

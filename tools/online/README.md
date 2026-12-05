@@ -1,4 +1,4 @@
-# SixM (xmem online)
+# GTA 6 Co-op (xmem online)
 
 Story mode shared between friends, on the VIctory xmem layer. "xmem online"
 is the name the part inside the layer goes by.
@@ -208,9 +208,9 @@ the built-in version: one of the two is enough, and the second is refused.
 
 While its part is in the game, the indicator says so under the clock of
 the game's map, at the left foot of the picture: a small tag with a dot
-and the name. "SixM" with a grey dot: there, no session. "SixM · …" with an
-amber dot: on the way into one. "SixM · 2" with a green dot: in a session
-of two players (a host's game and a joined one alike). "SixM · !" with a
+and the name. "Co-op" with a grey dot: there, no session. "Co-op · …" with an
+amber dot: on the way into one. "Co-op · 2" with a green dot: in a session
+of two players (a host's game and a joined one alike). "Co-op · !" with a
 red dot: something is wrong; the app's window says what. For a few seconds
 after someone joined or left it says that instead: "+Ann", "−Bo". It is a
 small window of its own laid over the game's: it takes no clicks and no
@@ -406,8 +406,8 @@ picture, its clock in its right top corner), there while a session is
 asked for (with the app: from the moment its part is in the game). It is
 kept as short as the clock: a dot for how it goes (green in a session,
 amber on the way in, red when something is wrong, grey with no session),
-the name, and how many players are in the session ("SixM · 2"; "SixM · …"
-on the way in, "SixM · !" when something is wrong, which the app's window
+the name, and how many players are in the session ("Co-op · 2"; "Co-op · …"
+on the way in, "Co-op · !" when something is wrong, which the app's window
 or the menu then says in full). For a few seconds after someone joined or
 left it says that instead ("+Ann", "−Bo", a number in place of the name
 for several). The menu's **Indicator** row (`VICTORY_ONLINE_INDICATOR`)

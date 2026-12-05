@@ -1,4 +1,4 @@
-# SixM: the one-line uninstall for Windows (PowerShell).
+# GTA 6 Co-op: the one-line uninstall for Windows (PowerShell).
 #
 #   irm https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/online/remove.ps1 | iex
 #
@@ -42,7 +42,7 @@ foreach ($one in $installs) {
                 try { Remove-Item $loaded -ErrorAction Stop } catch { $running = $true }
             }
             if ($running) {
-                Write-Host "SixM: $whose's story is in place of your own saves, and your game is running."
+                Write-Host "GTA 6 Co-op: $whose's story is in place of your own saves, and your game is running."
                 Write-Host '    Close the game (your own saves come back by themselves then), and run this again.'
                 Write-Host '    Nothing was removed.'
                 return
@@ -54,16 +54,16 @@ foreach ($one in $installs) {
         Remove-Item -Recurse -Force $dest
         Write-Host "removed $dest"
     } catch {
-        Write-Host "SixM: $dest could not be removed whole: close the SixM window and the game, and run this again."
+        Write-Host "GTA 6 Co-op: $dest could not be removed whole: close the app's window and the game, and run this again."
     }
 }
 if (-not $found) {
-    Write-Host ('SixM: nothing at ' + $installs[0].Folder)
+    Write-Host ('GTA 6 Co-op: nothing at ' + $installs[0].Folder)
 }
 # The icons on the desktop, if they point into one of those folders.
 $desktop = [Environment]::GetFolderPath('Desktop')
 $shell = New-Object -ComObject WScript.Shell
-foreach ($name in @('SixM', 'The Beginning of 6M', '6M test player')) {
+foreach ($name in @('GTA 6 Co-op', 'SixM', 'The Beginning of 6M', '6M test player')) {
     $file = Join-Path $desktop ($name + '.lnk')
     if (Test-Path $file) {
         $target = $shell.CreateShortcut($file).TargetPath
@@ -76,4 +76,4 @@ foreach ($name in @('SixM', 'The Beginning of 6M', '6M test player')) {
         }
     }
 }
-Write-Host 'SixM: uninstalled.'
+Write-Host 'GTA 6 Co-op: uninstalled.'

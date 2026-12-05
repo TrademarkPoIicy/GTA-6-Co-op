@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SixM, the app, on Linux: start your game first (on whatever
+# GTA 6 Co-op, the app, on Linux: start your game first (on whatever
 # layer runs it), load into the world, then this. It runs the app (SixM.exe,
 # beside this script) inside the running game's own Wine, where it can see
 # the game, attach to it and join or host a session.
@@ -62,7 +62,7 @@ if [ -x "$here/SixM-saves" ]; then
       printf "%s\n" "$said" > "$2/sixm-after-result.txt"
       rm -f "$2/sixm-watch.txt"
       if [ -n "$said" ] && command -v notify-send > /dev/null; then
-        notify-send -a "SixM" "SixM" "$said" 2> /dev/null
+        notify-send -a "GTA 6 Co-op" "GTA 6 Co-op" "$said" 2> /dev/null
       fi
     ' sixm-watch "$pid" "$here" > /dev/null 2>&1 < /dev/null &
   fi
