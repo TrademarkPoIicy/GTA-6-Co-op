@@ -1,0 +1,1128 @@
+//! The others in this player's game, and this player for the others.
+//!
+//! Twenty times a second the player's own state is read from the title and
+//! handed to the session ([`victory_online::set_local`]). Each of the others
+//! ([`victory_online::views`]) gets a stand-in here: a person of their model
+//! and outfit, made by the layer, whom nothing can hurt and who minds
+//! nothing around them.
+//!
+//! - On foot the stand-in is walked: the title's own "go straight to this
+//!   point" task, towards a point well ahead of them on their way, at the
+//!   pace of their speed (faster while it is behind), and to where they
+//!   stand, facing as they face, once they stop. Much too far off, they are
+//!   put where they should be. [`Tune`] holds the numbers, which a file can
+//!   change while the game runs.
+//! - In a vehicle they drive, the layer asks the title for one of that
+//!   model, seats the stand-in in it and steers it by its speed: their
+//!   speed, plus a pull towards where it should be.
+//! - Riding in someone's vehicle, the stand-in is seated in that vehicle
+//!   here, if it is here: the player's own, or another stand-in's.
+//!
+//! What is not carried over: shots and harm, what each player's own traffic
+//! and people do, missions. Each game stays its own world with the others
+//! walking and driving through it.
+//!
+//! The "go straight" command (+0x44c5be0) takes, after the person, a record
+//! of 0x50 bytes in ten cells, read by +0x44e7260: the point (four floats),
+//! the pace at +0x10 (1 walk, 2 run, 3 sprint), a time limit in ms at +0x14
+//! (-1: none; 0 or less is refused), a flag at +0x18, a distance at +0x1c,
+//! the heading to end with at +0x20 (radians; 40000: any), an entity to face
+//! at +0x24 and a point to face at +0x40 (both zero: neither).
+//!
+//! Angles are radians throughout, as the title's script commands give and
+//! take them (its heading is `atan2` of the entity's matrix, moved into
+//! 0..2 pi: +0x2084fa0).
+
+use std::sync::Mutex;
+
+use victory_online::{Gait, PlayerState, VehicleState, View, flag};
+
+use super::engine::{self, ModelHold};
+use super::native::{Args, Entity, Native, call, entity_of, float_of, vector_of};
+use super::script_id;
+
+/// How often the player's own state is read.
+const SAMPLE_EVERY_MS: f64 = 50.0;
+/// How long a model may take to load, and a vehicle to appear.
+const MODEL_WAIT_MS: f64 = 15_000.0;
+const CAR_WAIT_MS: f64 = 8_000.0;
+/// How long after a failure the layer tries again.
+const RETRY_MS: f64 = 5_000.0;
+/// The heading that means "any" to the title's walk.
+const ANY_HEADING: f32 = 40_000.0;
+/// A stand-in that faces this far off where it should is turned (radians).
+const TURN: f32 = 0.2;
+
+/// How the stand-ins are moved. Each of these can be changed while the game
+/// runs: `name=value` lines in the file `online-tune.txt` of the layer's
+/// state folder (the xmem checkout's `local/`), read again when it changes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Tune {
+    /// A moving player's stand-in is sent to a point this many seconds of
+    /// their speed ahead of them, and at least `lead_min_m` metres: far
+    /// enough that it never arrives, and stops, while they still move.
+    lead_s: f32,
+    lead_min_m: f32,
+    /// A walk is not told again sooner than this (ms), nor before its
+    /// point moved `retell_m` metres or its pace changed.
+    every_ms: f32,
+    retell_m: f32,
+    /// How fast the title's people go at the paces 1 (walk), 2 (run) and 3
+    /// (sprint), in m/s: the pace told is the one that goes with the
+    /// player's own speed.
+    walk_ms: f32,
+    run_ms: f32,
+    sprint_ms: f32,
+    /// Paces added per metre a stand-in is behind (taken off, when ahead).
+    catch_up: f32,
+    /// On foot: farther than this from where they should be, a stand-in is
+    /// put there instead of walked. The same for a vehicle.
+    warp_m: f32,
+    car_warp_m: f32,
+    /// How hard a vehicle is pulled towards where it should be, per second.
+    car_pull: f32,
+}
+
+impl Tune {
+    const DEFAULT: Tune = Tune {
+        lead_s: 2.0,
+        lead_min_m: 4.0,
+        every_ms: 500.0,
+        retell_m: 1.5,
+        walk_ms: 1.75,
+        run_ms: 4.2,
+        sprint_ms: 7.0,
+        catch_up: 0.35,
+        warp_m: 15.0,
+        car_warp_m: 12.0,
+        car_pull: 4.0,
+    };
+
+    /// `text`'s `name=value` lines over these values; what is not a known
+    /// name with a number is left out.
+    fn with(mut self, text: &str) -> Tune {
+        for (name, value) in text.lines().filter_map(|l| l.split_once('=')) {
+            let Ok(value) = value.trim().parse::<f32>() else {
+                continue;
+            };
+            if !value.is_finite() {
+                continue;
+            }
+            match name.trim() {
+                "lead_s" => self.lead_s = value,
+                "lead_min_m" => self.lead_min_m = value,
+                "every_ms" => self.every_ms = value,
+                "retell_m" => self.retell_m = value,
+                "walk_ms" => self.walk_ms = value,
+                "run_ms" => self.run_ms = value,
+                "sprint_ms" => self.sprint_ms = value,
+                "catch_up" => self.catch_up = value,
+                "warp_m" => self.warp_m = value,
+                "car_warp_m" => self.car_warp_m = value,
+                "car_pull" => self.car_pull = value,
+                _ => {}
+            }
+        }
+        self
+    }
+
+    /// The pace that goes with `speed` (m/s): 1, 2 and 3 at the speeds of a
+    /// walk, a run and a sprint, and in between in between.
+    fn pace(&self, speed: f32) -> f32 {
+        let marks = [(0.0, 0.0), (self.walk_ms, 1.0), (self.run_ms, 2.0), (self.sprint_ms, 3.0)];
+        for pair in marks.windows(2) {
+            let ((s0, p0), (s1, p1)) = (pair[0], pair[1]);
+            if speed <= s1 && s1 > s0 {
+                return p0 + (p1 - p0) * ((speed - s0) / (s1 - s0)).max(0.0);
+            }
+        }
+        3.0
+    }
+}
+
+type Vec3 = [f32; 3];
+
+fn sub(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn length(v: Vec3) -> f32 {
+    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+}
+
+fn far(a: Vec3, b: Vec3) -> f32 {
+    length(sub(a, b))
+}
+
+/// Between two headings (radians, as the title counts them), the short
+/// way: how far apart.
+fn turn(a: f32, b: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    ((b - a + 3.0 * PI).rem_euclid(TAU) - PI).abs()
+}
+
+/// Where a walk is sent, at which pace, to end facing where.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Walk {
+    to: Vec3,
+    pace: f32,
+    heading: f32,
+}
+
+/// The walk for a player in `state` whose stand-in is at `here`; `None` when
+/// it stands where it should, facing as it should (`facing`: its heading).
+///
+/// While the player moves, the stand-in is sent well ahead of them along
+/// their way, at the pace of their speed, a little faster if it is behind
+/// and slower if ahead: it keeps going as they do. (Sent only as far as
+/// where they are, it arrives, stops, falls behind and has to sprint.)
+fn walk_for(state: &PlayerState, here: Vec3, facing: f32, tune: &Tune) -> Option<Walk> {
+    let speed = state.velocity[0].hypot(state.velocity[1]);
+    if state.gait != Gait::Still || speed > 0.5 {
+        // Their way: as they move, or as they face while they start.
+        let way = if speed > 0.5 {
+            [state.velocity[0] / speed, state.velocity[1] / speed]
+        } else {
+            [-state.heading.sin(), state.heading.cos()]
+        };
+        let lead = (speed * tune.lead_s).max(tune.lead_min_m);
+        let to = [
+            state.position[0] + way[0] * lead,
+            state.position[1] + way[1] * lead,
+            state.position[2],
+        ];
+        // How far back along their way the stand-in is.
+        let behind = (state.position[0] - here[0]) * way[0] + (state.position[1] - here[1]) * way[1];
+        let base = tune.pace(speed.max(0.5 * tune.walk_ms));
+        let pace = (base + (behind * tune.catch_up).clamp(-0.6, 1.2)).clamp(0.5, 3.0);
+        return Some(Walk {
+            to,
+            // In quarter paces: a walk is not told again for less.
+            pace: (pace * 4.0).round() / 4.0,
+            heading: ANY_HEADING,
+        });
+    }
+    let off = far(here, state.position);
+    (off > 0.35 || turn(facing, state.heading) > TURN).then_some(Walk {
+        to: state.position,
+        pace: if off > 3.0 { 2.0 } else { 1.0 },
+        heading: state.heading,
+    })
+}
+
+/// Whether `next` differs enough from the walk last told to tell it again.
+fn worth_telling(last: Option<&Walk>, next: &Walk, tune: &Tune) -> bool {
+    let Some(last) = last else { return true };
+    let moving = next.heading == ANY_HEADING;
+    far(last.to, next.to) > if moving { tune.retell_m } else { 0.25 }
+        || (last.pace - next.pace).abs() >= 0.25
+        || (last.heading == ANY_HEADING) != moving
+        || (!moving && turn(last.heading, next.heading) > TURN)
+}
+
+/// Whether a walk changes kind: from going to stopping, or back. That is
+/// told at once.
+fn changes_kind(last: Option<&Walk>, next: &Walk) -> bool {
+    last.is_some_and(|l| (l.heading == ANY_HEADING) != (next.heading == ANY_HEADING))
+}
+
+/// The speed that takes a vehicle at `here` to where `want` says, while it
+/// moves as `want` says.
+fn steer(want: &VehicleState, here: Vec3, tune: &Tune) -> Vec3 {
+    let off = sub(want.position, here);
+    [
+        want.velocity[0] + off[0] * tune.car_pull,
+        want.velocity[1] + off[1] * tune.car_pull,
+        want.velocity[2] + off[2] * tune.car_pull,
+    ]
+}
+
+/// The ten cells of the title's "go straight" record.
+fn walk_cells(walk: &Walk) -> [u64; 10] {
+    let mut record = [0u8; 0x50];
+    for (i, c) in walk.to.iter().enumerate() {
+        record[4 * i..4 * i + 4].copy_from_slice(&c.to_le_bytes());
+    }
+    record[0x10..0x14].copy_from_slice(&walk.pace.to_le_bytes());
+    record[0x14..0x18].copy_from_slice(&(-1i32).to_le_bytes());
+    record[0x1c..0x20].copy_from_slice(&0.5f32.to_le_bytes());
+    record[0x20..0x24].copy_from_slice(&walk.heading.to_le_bytes());
+    let mut cells = [0u64; 10];
+    for (cell, bytes) in cells.iter_mut().zip(record.chunks_exact(8)) {
+        *cell = u64::from_le_bytes(bytes.try_into().expect("8 bytes"));
+    }
+    cells
+}
+
+unsafe fn asks(native: Native, entity: Entity) -> bool {
+    // SAFETY: as this function's caller's.
+    unsafe { call(native, Args::new().entity(entity)) }.is_some_and(|r| r[0] as u8 != 0)
+}
+
+unsafe fn exists(entity: Entity) -> bool {
+    // SAFETY: as this function's caller's.
+    unsafe { asks(Native::DoesEntityExist, entity) }
+}
+
+unsafe fn coords(entity: Entity) -> Option<Vec3> {
+    // SAFETY: as this function's caller's.
+    let r = unsafe { call(Native::GetEntityCoords, Args::new().entity(entity).flag(false)) }?;
+    Some(vector_of(r)).filter(|v| v.iter().all(|c| c.is_finite()))
+}
+
+unsafe fn heading(entity: Entity) -> Option<f32> {
+    // SAFETY: as this function's caller's.
+    let r = unsafe { call(Native::GetEntityHeading, Args::new().entity(entity)) }?;
+    Some(float_of(r)).filter(|h| h.is_finite())
+}
+
+unsafe fn model(entity: Entity) -> u64 {
+    // SAFETY: as this function's caller's.
+    unsafe { call(Native::GetEntityModel, Args::new().entity(entity)) }.map_or(0, |r| r[0])
+}
+
+unsafe fn vehicle_of(ped: Entity) -> Option<Entity> {
+    // SAFETY: as this function's caller's.
+    unsafe { call(Native::GetVehiclePedIsUsing, Args::new().entity(ped).flag(false)) }
+        .and_then(entity_of)
+}
+
+/// Puts an entity at `at`, facing `heading`.
+unsafe fn place(entity: Entity, at: Vec3, heading: f32) {
+    // SAFETY: as this function's caller's.
+    unsafe {
+        call(
+            Native::SetEntityCoordsNoOffset,
+            Args::new()
+                .entity(entity)
+                .vector(at)
+                .flag(false)
+                .flag(false)
+                .flag(false)
+                .float(0.0),
+        );
+        call(Native::SetEntityHeading, Args::new().entity(entity).float(heading));
+    }
+}
+
+/// What nothing may hurt or carry off: a stand-in, or its vehicle.
+unsafe fn keep(entity: Entity) {
+    // SAFETY: as this function's caller's.
+    unsafe {
+        call(
+            Native::SetEntityAsMissionEntity,
+            Args::new().entity(entity).flag(true).flag(true),
+        );
+        call(Native::SetEntityInvincible, Args::new().entity(entity).flag(true));
+    }
+}
+
+/// A stand-in's vehicle.
+#[derive(Debug)]
+enum Car {
+    None,
+    /// Its model is being loaded.
+    Loading { model: u64, since: f64 },
+    /// The title was asked for it; it is looked for among the vehicles
+    /// that were not there `before`.
+    Asked {
+        model: u64,
+        since: f64,
+        at: Vec3,
+        before: Vec<usize>,
+    },
+    Here { model: u64, entity: usize, id: Entity },
+    Failed { model: u64, until: f64 },
+}
+
+#[derive(Debug)]
+enum Stage {
+    /// Nothing made yet.
+    None,
+    /// The person's model is being loaded.
+    Loading { number: u32, since: f64 },
+    Here { ped: usize, id: Entity },
+    Failed { until: f64 },
+}
+
+/// One of the others, as this game shows them.
+struct Avatar {
+    player: u8,
+    name: String,
+    model: u64,
+    hold: ModelHold,
+    stage: Stage,
+    car: Car,
+    /// Seated in a vehicle here.
+    seated: bool,
+    walk: Option<Walk>,
+    told_ms: f64,
+}
+
+/// A vehicle here that one of the players drives: where a passenger's
+/// stand-in can be seated.
+#[derive(Clone, Copy)]
+struct Seatable {
+    id: Entity,
+    model: u64,
+    at: Vec3,
+}
+
+impl Avatar {
+    fn new(view: &View) -> Avatar {
+        Avatar {
+            player: view.id,
+            name: view.name.clone(),
+            model: view.state.model,
+            hold: ModelHold::default(),
+            stage: Stage::None,
+            car: Car::None,
+            seated: false,
+            walk: None,
+            told_ms: f64::MIN,
+        }
+    }
+
+    /// Takes everything of this stand-in out of the world.
+    unsafe fn remove(&mut self) {
+        // SAFETY (whole body): on the script thread; an entity is touched
+        // only while the title says it is there.
+        unsafe {
+            if let Stage::Here { ped, id } = self.stage
+                && exists(id)
+            {
+                engine::destroy(ped);
+            }
+            self.remove_car();
+            self.hold.release();
+        }
+        self.stage = Stage::None;
+        self.seated = false;
+        self.walk = None;
+    }
+
+    unsafe fn remove_car(&mut self) {
+        // SAFETY: as `remove`.
+        unsafe {
+            match self.car {
+                Car::Here { model, entity, id } => {
+                    if exists(id) {
+                        engine::destroy(entity);
+                    }
+                    call(Native::SetModelAsNoLongerNeeded, Args::new().cell(model));
+                }
+                Car::Loading { model, .. } | Car::Asked { model, .. } => {
+                    call(Native::SetModelAsNoLongerNeeded, Args::new().cell(model));
+                }
+                Car::None | Car::Failed { .. } => {}
+            }
+        }
+        self.car = Car::None;
+    }
+
+    /// The vehicle this stand-in drives here, if it is here.
+    fn seatable(&self, state: &PlayerState) -> Option<Seatable> {
+        match self.car {
+            Car::Here { model, id, .. } if state.has(flag::IN_VEHICLE) && state.vehicle.seat == -1 => {
+                Some(Seatable {
+                    id,
+                    model,
+                    at: state.vehicle.position,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// One step: makes what is not made yet, moves what is.
+    unsafe fn update(&mut self, view: &View, now: f64, seats: &[Seatable], tune: &Tune) {
+        let state = &view.state;
+        // SAFETY (whole body): on the script thread; entities are touched
+        // only while the title says they are there.
+        unsafe {
+            // Another character: start over as them.
+            if state.model != 0 && state.model != self.model {
+                self.remove();
+                self.model = state.model;
+            }
+            match self.stage {
+                Stage::None => {
+                    if self.model == 0 || !engine::can_people() {
+                        return;
+                    }
+                    let Some(number) = engine::model_number(self.model) else {
+                        tracing::warn!(player = %self.name, model = format_args!("{:#x}", self.model), "online: this game has no such character model");
+                        self.stage = Stage::Failed { until: now + 6.0 * RETRY_MS };
+                        return;
+                    };
+                    self.hold = ModelHold::ask(number);
+                    self.stage = Stage::Loading { number, since: now };
+                }
+                Stage::Loading { number, since } => {
+                    if self.hold.loaded() {
+                        match engine::make_person(number, state.position, state.heading, state.outfit)
+                            .and_then(|ped| Some((ped, script_id(ped)?)))
+                        {
+                            Some((ped, id)) => {
+                                keep(id);
+                                call(
+                                    Native::SetBlockingOfNonTemporaryEvents,
+                                    Args::new().entity(id).flag(true),
+                                );
+                                call(Native::SetPedKeepTask, Args::new().entity(id).flag(true));
+                                call(Native::SetPedCanRagdoll, Args::new().entity(id).flag(false));
+                                tracing::info!(player = %self.name, "online: is here");
+                                self.stage = Stage::Here { ped, id };
+                                self.walk = None;
+                                self.seated = false;
+                            }
+                            None => {
+                                tracing::warn!(player = %self.name, "online: the game did not make their character");
+                                self.hold.release();
+                                self.stage = Stage::Failed { until: now + RETRY_MS };
+                            }
+                        }
+                    } else if now - since > MODEL_WAIT_MS {
+                        self.hold.release();
+                        self.stage = Stage::Failed { until: now + RETRY_MS };
+                    }
+                }
+                Stage::Failed { until } => {
+                    if now >= until {
+                        self.stage = Stage::None;
+                    }
+                }
+                Stage::Here { id, .. } => {
+                    if !exists(id) {
+                        // The title took them away (a new game, a mission's
+                        // clean-up): made again at the next step.
+                        self.hold.release();
+                        self.stage = Stage::None;
+                        self.seated = false;
+                        return;
+                    }
+                    if state.has(flag::IN_VEHICLE) {
+                        self.ride(id, state, now, seats, tune);
+                    } else {
+                        self.on_foot(id, state, now, tune);
+                    }
+                }
+            }
+        }
+    }
+
+    unsafe fn on_foot(&mut self, id: Entity, state: &PlayerState, now: f64, tune: &Tune) {
+        // SAFETY (whole body): as `update`.
+        unsafe {
+            if self.seated {
+                call(
+                    Native::ClearPedTasksImmediately,
+                    Args::new().entity(id).flag(false).flag(false),
+                );
+                place(id, state.position, state.heading);
+                self.seated = false;
+                self.walk = None;
+            }
+            let (Some(here), Some(facing)) = (coords(id), heading(id)) else {
+                return;
+            };
+            if far(here, state.position) > tune.warp_m {
+                place(id, state.position, state.heading);
+                self.walk = None;
+                return;
+            }
+            let Some(next) = walk_for(state, here, facing, tune) else {
+                return;
+            };
+            let soon = now - self.told_ms < f64::from(tune.every_ms);
+            if (soon && !changes_kind(self.walk.as_ref(), &next))
+                || !worth_telling(self.walk.as_ref(), &next, tune)
+            {
+                return;
+            }
+            let mut args = Args::new().entity(id);
+            for cell in walk_cells(&next) {
+                args = args.cell(cell);
+            }
+            call(Native::TaskGoStraightToCoord, args);
+            self.walk = Some(next);
+            self.told_ms = now;
+        }
+    }
+
+    unsafe fn ride(
+        &mut self,
+        id: Entity,
+        state: &PlayerState,
+        now: f64,
+        seats: &[Seatable],
+        tune: &Tune,
+    ) {
+        let want = &state.vehicle;
+        // SAFETY (whole body): as `update`.
+        unsafe {
+            if want.seat != -1 {
+                // A passenger: in the driver's vehicle, if that is here.
+                let host = seats
+                    .iter()
+                    .find(|s| s.model == want.model && far(s.at, want.position) < 4.0);
+                match host {
+                    Some(host) if !self.seated => {
+                        call(
+                            Native::SetPedIntoVehicle,
+                            Args::new().entity(id).entity(host.id).int(i32::from(want.seat)),
+                        );
+                        self.seated = true;
+                        self.walk = None;
+                    }
+                    Some(_) => {}
+                    None => {
+                        if self.seated {
+                            call(
+                                Native::ClearPedTasksImmediately,
+                                Args::new().entity(id).flag(false).flag(false),
+                            );
+                            self.seated = false;
+                        }
+                        // Not here: they stand where the vehicle is.
+                        if coords(id).is_none_or(|here| far(here, want.position) > 2.0) {
+                            place(id, want.position, state.heading);
+                        }
+                    }
+                }
+                return;
+            }
+            if !engine::can_vehicles() || want.model == 0 {
+                return;
+            }
+            // Another vehicle than the one made for them: that one goes.
+            let other = match self.car {
+                Car::None => false,
+                Car::Loading { model, .. }
+                | Car::Asked { model, .. }
+                | Car::Here { model, .. }
+                | Car::Failed { model, .. } => model != want.model,
+            };
+            if other {
+                if self.seated {
+                    call(
+                        Native::ClearPedTasksImmediately,
+                        Args::new().entity(id).flag(false).flag(false),
+                    );
+                    self.seated = false;
+                }
+                self.remove_car();
+            }
+            match &self.car {
+                Car::None => {
+                    if !asks_model(Native::IsModelValid, want.model) {
+                        self.car = Car::Failed {
+                            model: want.model,
+                            until: now + 6.0 * RETRY_MS,
+                        };
+                        return;
+                    }
+                    call(Native::RequestModel, Args::new().cell(want.model).flag(false));
+                    self.car = Car::Loading {
+                        model: want.model,
+                        since: now,
+                    };
+                }
+                Car::Loading { model, since } => {
+                    let (model, since) = (*model, *since);
+                    if asks_model(Native::HasModelLoaded, model) {
+                        let mut before = Vec::with_capacity(256);
+                        engine::each_vehicle(|v| before.push(v));
+                        let at = [want.position[0], want.position[1], want.position[2] + 0.3];
+                        self.car = if engine::ask_vehicle(model, at, want.rotation[2]) {
+                            Car::Asked {
+                                model,
+                                since: now,
+                                at,
+                                before,
+                            }
+                        } else {
+                            Car::Failed {
+                                model,
+                                until: now + RETRY_MS,
+                            }
+                        };
+                    } else if now - since > MODEL_WAIT_MS {
+                        call(Native::SetModelAsNoLongerNeeded, Args::new().cell(model));
+                        self.car = Car::Failed {
+                            model,
+                            until: now + RETRY_MS,
+                        };
+                    }
+                }
+                Car::Asked {
+                    model,
+                    since,
+                    at,
+                    before,
+                } => {
+                    let (model, since, at) = (*model, *since, *at);
+                    let mut found = None;
+                    engine::each_vehicle(|v| {
+                        if found.is_none()
+                            && !before.contains(&v)
+                            && engine::model_key(v) == Some(model)
+                            && let Some(vid) = script_id(v)
+                            && coords(vid).is_some_and(|c| far(c, at) < 12.0)
+                        {
+                            found = Some((v, vid));
+                        }
+                    });
+                    if let Some((entity, vid)) = found {
+                        keep(vid);
+                        call(
+                            Native::SetVehicleEngineOn,
+                            Args::new().entity(vid).flag(true).flag(true).flag(false),
+                        );
+                        self.car = Car::Here {
+                            model,
+                            entity,
+                            id: vid,
+                        };
+                    } else if now - since > CAR_WAIT_MS {
+                        call(Native::SetModelAsNoLongerNeeded, Args::new().cell(model));
+                        self.car = Car::Failed {
+                            model,
+                            until: now + RETRY_MS,
+                        };
+                    }
+                }
+                Car::Here { id: vid, .. } => {
+                    let vid = *vid;
+                    if !exists(vid) {
+                        self.car = Car::None;
+                        self.seated = false;
+                        return;
+                    }
+                    if !self.seated {
+                        call(
+                            Native::SetPedIntoVehicle,
+                            Args::new().entity(id).entity(vid).int(-1),
+                        );
+                        self.seated = true;
+                        self.walk = None;
+                    }
+                    let Some(here) = coords(vid) else { return };
+                    if far(here, want.position) > tune.car_warp_m {
+                        place(vid, want.position, want.rotation[2]);
+                    }
+                    call(
+                        Native::SetEntityRotation,
+                        Args::new().entity(vid).vector(want.rotation).int(2).flag(true),
+                    );
+                    call(
+                        Native::SetEntityVelocity,
+                        Args::new().entity(vid).vector(steer(want, here, tune)),
+                    );
+                }
+                Car::Failed { until, .. } => {
+                    if now >= *until {
+                        self.car = Car::None;
+                    }
+                    // Meanwhile they stand where the vehicle is.
+                    if coords(id).is_none_or(|here| far(here, want.position) > 3.0) {
+                        place(id, want.position, state.heading);
+                    }
+                }
+            }
+        }
+    }
+}
+
+unsafe fn asks_model(native: Native, model: u64) -> bool {
+    // SAFETY: as this function's caller's.
+    unsafe { call(native, Args::new().cell(model)) }.is_some_and(|r| r[0] as u8 != 0)
+}
+
+struct World {
+    avatars: Vec<Avatar>,
+    sampled_ms: f64,
+    /// Where the player (and their vehicle) was at the last reading, for
+    /// their speed: the title has no command that tells it.
+    was: Option<(f64, Vec3)>,
+    car_was: Option<(f64, Vec3)>,
+    tune: Tune,
+    /// When the tuning file was last looked at, and the file's own time
+    /// then.
+    tune_looked_ms: f64,
+    tune_stamp: Option<std::time::SystemTime>,
+}
+
+static WORLD: Mutex<World> = Mutex::new(World {
+    avatars: Vec::new(),
+    sampled_ms: f64::MIN,
+    was: None,
+    car_was: None,
+    tune: Tune::DEFAULT,
+    tune_looked_ms: f64::MIN,
+    tune_stamp: None,
+});
+
+/// Reads the tuning file again if it changed (looked at once a second).
+fn retune(world: &mut World, now: f64) {
+    if now - world.tune_looked_ms < 1000.0 {
+        return;
+    }
+    world.tune_looked_ms = now;
+    let Some(file) = victory_core::menu::state_dir().map(|d| d.join("online-tune.txt")) else {
+        return;
+    };
+    let stamp = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+    if stamp == world.tune_stamp {
+        return;
+    }
+    world.tune_stamp = stamp;
+    let text = std::fs::read_to_string(&file).unwrap_or_default();
+    let tune = Tune::DEFAULT.with(&text);
+    if tune != world.tune {
+        tracing::info!(?tune, "online: how the stand-ins are moved (online-tune.txt)");
+        world.tune = tune;
+        // Told again with the new values.
+        for avatar in &mut world.avatars {
+            avatar.walk = None;
+            avatar.told_ms = f64::MIN;
+        }
+    }
+}
+
+/// The speed between two readings of a place; none across a jump.
+fn speed(was: &mut Option<(f64, Vec3)>, now: f64, at: Vec3) -> Vec3 {
+    let out = match *was {
+        Some((then, there)) if now > then && now - then < 500.0 && far(at, there) < 60.0 => {
+            let dt = ((now - then) / 1000.0) as f32;
+            [
+                (at[0] - there[0]) / dt,
+                (at[1] - there[1]) / dt,
+                (at[2] - there[2]) / dt,
+            ]
+        }
+        _ => [0.0; 3],
+    };
+    *was = Some((now, at));
+    out
+}
+
+/// The player's own state, read from the title.
+unsafe fn sample(world: &mut World, me: Entity, now: f64) -> Option<PlayerState> {
+    // SAFETY (whole body): on the script thread, with the player's own id.
+    unsafe {
+        let position = coords(me)?;
+        let mut state = PlayerState {
+            position,
+            velocity: speed(&mut world.was, now, position),
+            heading: heading(me)?,
+            health: call(Native::GetEntityHealth, Args::new().entity(me))
+                .map_or(0, |r| (r[0] as i32).clamp(0, i32::from(u16::MAX)) as u16),
+            model: model(me),
+            outfit: engine::ped_of(me).map_or(0, |ped| engine::outfit_of(ped)),
+            gait: if asks(Native::IsPedSprinting, me) {
+                Gait::Sprint
+            } else if asks(Native::IsPedRunning, me) {
+                Gait::Run
+            } else if asks(Native::IsPedWalking, me) {
+                Gait::Walk
+            } else {
+                Gait::Still
+            },
+            ..PlayerState::default()
+        };
+        for (native, bit) in [
+            (Native::IsPedJumping, flag::JUMPING),
+            (Native::IsPedFalling, flag::IN_AIR),
+            (Native::IsPedSwimming, flag::SWIMMING),
+            (Native::IsPedRagdoll, flag::RAGDOLL),
+            (Native::IsEntityDead, flag::DEAD),
+        ] {
+            if asks(native, me) {
+                state.flags |= bit;
+            }
+        }
+        // Seated, not on the way in or out: only then do the others put the
+        // stand-in into a vehicle.
+        let seated = call(
+            Native::IsPedInAnyVehicle,
+            Args::new().entity(me).flag(false).flag(false).flag(false),
+        )
+        .is_some_and(|r| r[0] as u8 != 0);
+        match vehicle_of(me).filter(|_| seated) {
+            Some(vehicle) => {
+                let at = coords(vehicle)?;
+                let rotation = call(
+                    Native::GetEntityRotation,
+                    Args::new().entity(vehicle).int(2),
+                )
+                .map(vector_of)
+                .filter(|r| r.iter().all(|c| c.is_finite()))?;
+                // The driver's seat is the one every vehicle has; anyone
+                // else rides (seat 0 here: which seat is not told apart).
+                let drives = call(
+                    Native::GetPedInVehicleSeat,
+                    Args::new().entity(vehicle).int(-1),
+                )
+                .and_then(entity_of)
+                    == Some(me);
+                state.flags |= flag::IN_VEHICLE;
+                state.vehicle = VehicleState {
+                    model: model(vehicle),
+                    position: at,
+                    rotation,
+                    velocity: speed(&mut world.car_was, now, at),
+                    seat: if drives { -1 } else { 0 },
+                };
+            }
+            None => world.car_was = None,
+        }
+        Some(state)
+    }
+}
+
+/// One step of the layer's part in the world.
+///
+/// # Safety
+/// On a thread of the title's scripts, between two of their commands.
+pub(super) unsafe fn tick() {
+    let mut world = WORLD.lock().unwrap_or_else(|e| e.into_inner());
+    let world = &mut *world;
+    // SAFETY (whole body): as this function's.
+    unsafe {
+        if !victory_online::active() {
+            for avatar in &mut world.avatars {
+                avatar.remove();
+            }
+            world.avatars.clear();
+            return;
+        }
+        let now = victory_online::clock_ms();
+        retune(world, now);
+        let tune = world.tune;
+        let Some(me) = call(Native::PlayerPedId, Args::new()).and_then(entity_of) else {
+            victory_online::clear_local();
+            return;
+        };
+        let mut mine = None;
+        if now - world.sampled_ms >= SAMPLE_EVERY_MS {
+            world.sampled_ms = now;
+            match sample(world, me, now) {
+                Some(state) => {
+                    mine = Some(state);
+                    victory_online::set_local(state);
+                }
+                None => victory_online::clear_local(),
+            }
+        }
+        let views = victory_online::views();
+        // Who left, or is not shown any more.
+        world.avatars.retain_mut(|avatar| {
+            let stays = views.iter().any(|v| v.id == avatar.player);
+            if !stays {
+                tracing::info!(player = %avatar.name, "online: is gone from here");
+                avatar.remove();
+            }
+            stays
+        });
+        for view in &views {
+            if !world.avatars.iter().any(|a| a.player == view.id) {
+                world.avatars.push(Avatar::new(view));
+            }
+        }
+        // The vehicles with a driver, for the passengers: the player's own,
+        // and those of the stand-ins that drive.
+        let mut seats: Vec<Seatable> = Vec::new();
+        if let Some(state) = mine.filter(|s| s.has(flag::IN_VEHICLE))
+            && let Some(vehicle) = vehicle_of(me)
+        {
+            seats.push(Seatable {
+                id: vehicle,
+                model: state.vehicle.model,
+                at: state.vehicle.position,
+            });
+        }
+        for view in &views {
+            if let Some(avatar) = world.avatars.iter().find(|a| a.player == view.id)
+                && let Some(seat) = avatar.seatable(&view.state)
+            {
+                seats.push(seat);
+            }
+        }
+        for view in &views {
+            if let Some(avatar) = world.avatars.iter_mut().find(|a| a.player == view.id) {
+                avatar.name.clone_from(&view.name);
+                avatar.update(view, now, &seats, &tune);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn standing(at: Vec3, heading: f32) -> PlayerState {
+        PlayerState {
+            position: at,
+            heading,
+            ..PlayerState::default()
+        }
+    }
+
+    const T: Tune = Tune::DEFAULT;
+
+    #[test]
+    fn a_moving_player_is_led_far_enough_that_the_stand_in_never_arrives() {
+        // Walking east at 1.75 m/s, the stand-in right beside them.
+        let walking = PlayerState {
+            position: [10.0, 0.0, 0.0],
+            velocity: [1.75, 0.0, 0.0],
+            gait: Gait::Walk,
+            ..PlayerState::default()
+        };
+        let walk = walk_for(&walking, [10.0, 0.0, 0.0], 0.0, &T).expect("a walk");
+        // Sent at least 4 m ahead: more than it covers before it is told again.
+        assert_eq!(walk.to, [14.0, 0.0, 0.0]);
+        assert_eq!(walk.pace, 1.0);
+        assert_eq!(walk.heading, ANY_HEADING);
+        assert!(far(walk.to, [10.0, 0.0, 0.0]) > 1.75 * T.every_ms / 1000.0 + T.retell_m);
+        // Sprinting at 7 m/s: two seconds ahead, at a sprint.
+        let sprinting = PlayerState {
+            velocity: [7.0, 0.0, 0.0],
+            gait: Gait::Sprint,
+            ..walking
+        };
+        let walk = walk_for(&sprinting, [10.0, 0.0, 0.0], 0.0, &T).expect("a walk");
+        assert_eq!((walk.to, walk.pace), ([24.0, 0.0, 0.0], 3.0));
+    }
+
+    #[test]
+    fn the_pace_follows_the_players_speed_and_makes_up_for_being_behind() {
+        assert_eq!(T.pace(0.0), 0.0);
+        assert_eq!(T.pace(1.75), 1.0);
+        assert_eq!(T.pace(4.2), 2.0);
+        assert_eq!(T.pace(7.0), 3.0);
+        assert_eq!(T.pace(20.0), 3.0);
+        assert!((T.pace(2.975) - 1.5).abs() < 1e-5);
+        let running = PlayerState {
+            position: [10.0, 0.0, 0.0],
+            velocity: [4.2, 0.0, 0.0],
+            gait: Gait::Run,
+            ..PlayerState::default()
+        };
+        let pace = |x: f32| walk_for(&running, [x, 0.0, 0.0], 0.0, &T).expect("a walk").pace;
+        assert_eq!(pace(10.0), 2.0);
+        // Two metres behind along their way: faster; two ahead: slower.
+        assert_eq!(pace(8.0), 2.75);
+        assert_eq!(pace(12.0), 1.5);
+        // Far behind: a sprint, never more.
+        assert_eq!(pace(0.0), 3.0);
+        // Beside them, off their way: neither.
+        assert_eq!(walk_for(&running, [10.0, 3.0, 0.0], 0.0, &T).expect("a walk").pace, 2.0);
+    }
+
+    #[test]
+    fn a_standing_player_is_met_and_faced() {
+        let still = standing([10.0, 0.0, 0.0], 1.5);
+        // There, facing right: nothing to do.
+        assert_eq!(walk_for(&still, [10.1, 0.0, 0.0], 1.55, &T), None);
+        // There, facing wrong: turn.
+        let turn_to = walk_for(&still, [10.1, 0.0, 0.0], 3.5, &T).expect("a turn");
+        assert_eq!((turn_to.to, turn_to.heading), ([10.0, 0.0, 0.0], 1.5));
+        // A step away: walk the rest. Well away: run it.
+        assert_eq!(walk_for(&still, [9.0, 0.0, 0.0], 1.5, &T).expect("a walk").pace, 1.0);
+        assert_eq!(walk_for(&still, [4.0, 0.0, 0.0], 1.5, &T).expect("a walk").pace, 2.0);
+        // Starting to move, no speed yet: led the way they face (north).
+        let starting = PlayerState {
+            gait: Gait::Walk,
+            heading: 0.0,
+            ..still
+        };
+        let walk = walk_for(&starting, [10.0, 0.0, 0.0], 0.0, &T).expect("a walk");
+        assert!((walk.to[1] - 4.0).abs() < 1e-5 && (walk.to[0] - 10.0).abs() < 1e-5, "{:?}", walk.to);
+    }
+
+    #[test]
+    fn a_walk_is_told_again_only_when_it_changed() {
+        let a = Walk {
+            to: [0.0; 3],
+            pace: 2.0,
+            heading: ANY_HEADING,
+        };
+        assert!(worth_telling(None, &a, &T));
+        assert!(!worth_telling(Some(&a), &Walk { to: [1.0, 0.0, 0.0], ..a }, &T));
+        assert!(worth_telling(Some(&a), &Walk { to: [2.0, 0.0, 0.0], ..a }, &T));
+        assert!(worth_telling(Some(&a), &Walk { pace: 2.25, ..a }, &T));
+        // From moving to stopping (told at once), and a turn on the spot.
+        let stop = Walk { heading: 1.5, ..a };
+        assert!(worth_telling(Some(&a), &stop, &T) && changes_kind(Some(&a), &stop));
+        assert!(!changes_kind(Some(&a), &Walk { pace: 3.0, ..a }) && !changes_kind(None, &a));
+        assert!(!worth_telling(Some(&stop), &Walk { heading: 1.6, ..stop }, &T));
+        assert!(worth_telling(Some(&stop), &Walk { heading: 2.3, ..stop }, &T));
+    }
+
+    #[test]
+    fn the_tuning_file_changes_what_it_names() {
+        let tune = Tune::DEFAULT.with("lead_s = 3\nwarp_m=25\n# a note\nnot_a_name=1\nrun_ms=fast\n");
+        assert_eq!((tune.lead_s, tune.warp_m), (3.0, 25.0));
+        assert_eq!(
+            Tune {
+                lead_s: T.lead_s,
+                warp_m: T.warp_m,
+                ..tune
+            },
+            T
+        );
+        assert_eq!(Tune::DEFAULT.with(""), T);
+    }
+
+    #[test]
+    fn the_walk_record_is_laid_out_as_the_title_reads_it() {
+        let cells = walk_cells(&Walk {
+            to: [1.0, 2.0, 3.0],
+            pace: 2.0,
+            heading: ANY_HEADING,
+        });
+        let bytes: Vec<u8> = cells.iter().flat_map(|c| c.to_le_bytes()).collect();
+        let f = |at: usize| f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert_eq!((f(0), f(4), f(8), f(12)), (1.0, 2.0, 3.0, 0.0));
+        assert_eq!(f(0x10), 2.0);
+        assert_eq!(i32::from_le_bytes(bytes[0x14..0x18].try_into().unwrap()), -1);
+        assert_eq!(bytes[0x18], 0);
+        assert_eq!(f(0x20), 40_000.0);
+        // No entity and no point to face.
+        assert!(bytes[0x24..0x34].iter().all(|b| *b == 0));
+        assert!(bytes[0x40..0x50].iter().all(|b| *b == 0));
+    }
+
+    #[test]
+    fn a_vehicle_is_pulled_to_where_it_should_be() {
+        let want = VehicleState {
+            position: [10.0, 0.0, 0.0],
+            velocity: [20.0, 0.0, 0.0],
+            ..VehicleState::default()
+        };
+        assert_eq!(steer(&want, [10.0, 0.0, 0.0], &T), [20.0, 0.0, 0.0]);
+        assert_eq!(steer(&want, [9.0, 0.5, 0.0], &T), [24.0, -2.0, 0.0]);
+    }
+
+    #[test]
+    fn speed_is_the_way_gone_between_two_readings() {
+        let mut was = None;
+        assert_eq!(speed(&mut was, 1000.0, [0.0; 3]), [0.0; 3]);
+        assert_eq!(speed(&mut was, 1050.0, [0.5, 0.0, 0.0]), [10.0, 0.0, 0.0]);
+        // A jump (a new place after a loading screen) is no speed.
+        assert_eq!(speed(&mut was, 1100.0, [500.0, 0.0, 0.0]), [0.0; 3]);
+        // Nor is a long pause.
+        assert_eq!(speed(&mut was, 5000.0, [501.0, 0.0, 0.0]), [0.0; 3]);
+    }
+
+    #[test]
+    fn headings_are_compared_the_short_way() {
+        let apart = |a: f32, b: f32| turn(a.to_radians(), b.to_radians()).to_degrees();
+        assert!((apart(350.0, 10.0) - 20.0).abs() < 1e-3);
+        assert!((apart(10.0, 350.0) - 20.0).abs() < 1e-3);
+        assert!((apart(0.0, 180.0) - 180.0).abs() < 1e-3);
+    }
+}

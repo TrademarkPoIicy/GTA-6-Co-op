@@ -1,0 +1,409 @@
+//! A second player for trying xmem online with one game: it joins a session
+//! and repeats what the first other player does, a few metres to their side
+//! and a moment later. In the game the layer then shows a stand-in that
+//! walks when the player walks and drives when the player drives.
+//!
+//! ```text
+//! cargo run -p victory-online --example shadow -- <server[:port]> [--key PASSWORD]
+//!     [--name NAME] [--keys] [--side METRES] [--delay MS] [--circle RADIUS] [--at X,Y,Z]
+//! ```
+//!
+//! Started with nothing after its name (opened by a click), it asks for the
+//! host's address, the port, the session password and a name, and is then
+//! steered from the keyboard (`--keys`). The address, port and name are kept
+//! in `xmem-online-test.txt` beside it for the next time; the password is
+//! not.
+//!
+//! With `--keys` it is steered from the keyboard instead, for a PC that
+//! cannot run the game: W A S D (or the arrow keys) walk it north, west,
+//! south and east while held, with Shift they run, 1 2 3 set the pace for
+//! good (walk, run, sprint), Space stops, Q ends. It starts beside the first
+//! other player, as the same character.
+//!
+//! With `--circle` it walks a circle of that radius instead, at a walk:
+//! around where the player was first seen (as the same character), or around
+//! `--at` without waiting for anyone (with no character: for trying the
+//! network alone).
+
+use std::collections::VecDeque;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+use victory_online::client::{Client, Phase};
+use victory_online::{Gait, PlayerState};
+
+#[cfg(windows)]
+unsafe extern "C" {
+    /// The C runtime's "a key, as it is pressed".
+    fn _getch() -> i32;
+}
+
+/// The keys as they are pressed, without waiting for Enter.
+fn keys() -> Receiver<u8> {
+    let (send, keys) = channel();
+    #[cfg(windows)]
+    std::thread::spawn(move || {
+        loop {
+            // SAFETY: the C runtime's own function; it waits for a key.
+            let key = unsafe { _getch() };
+            // An arrow key comes as a mark and a code: as W A S D.
+            let key = if key == 0 || key == 0xe0 {
+                // SAFETY: as above.
+                match unsafe { _getch() } {
+                    72 => b'w',
+                    80 => b's',
+                    75 => b'a',
+                    77 => b'd',
+                    _ => continue,
+                }
+            } else {
+                key as u8
+            };
+            if send.send(key).is_err() {
+                return;
+            }
+        }
+    });
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        // The terminal hands keys over one by one, unechoed, Ctrl+C too.
+        let _ = std::process::Command::new("stty")
+            .args(["-icanon", "-echo", "-isig", "min", "1", "time", "0"])
+            .status();
+        std::thread::spawn(move || {
+            let mut stdin = std::io::stdin().lock();
+            let mut byte = [0u8; 1];
+            let mut escape = 0;
+            while stdin.read_exact(&mut byte).is_ok() {
+                // An arrow key comes as Esc [ A..D: as W A S D.
+                let key = match (escape, byte[0]) {
+                    (0, 0x1b) => {
+                        escape = 1;
+                        continue;
+                    }
+                    (1, b'[') => {
+                        escape = 2;
+                        continue;
+                    }
+                    (2, b'A') => b'w',
+                    (2, b'B') => b's',
+                    (2, b'D') => b'a',
+                    (2, b'C') => b'd',
+                    (_, key) => key,
+                };
+                escape = 0;
+                if send.send(key).is_err() {
+                    return;
+                }
+            }
+        });
+    }
+    keys
+}
+
+/// Gives the terminal back as it was.
+fn restore_terminal() {
+    #[cfg(unix)]
+    let _ = std::process::Command::new("stty").arg("sane").status();
+}
+
+/// A player steered by the keyboard.
+struct Steered {
+    at: [f32; 3],
+    /// The way of the key last held, and when it was last seen: a held key
+    /// repeats, and one let go stops repeating.
+    way: [f32; 2],
+    seen: f64,
+    running: bool,
+    /// The pace set for good: 1 walk, 2 run, 3 sprint.
+    pace: u8,
+    heading: f32,
+}
+
+impl Steered {
+    /// A key press at `now` (ms); `false` to end.
+    fn key(&mut self, key: u8, now: f64) -> bool {
+        let way = match key.to_ascii_lowercase() {
+            b'w' => [0.0, 1.0],
+            b's' => [0.0, -1.0],
+            b'a' => [-1.0, 0.0],
+            b'd' => [1.0, 0.0],
+            b'1' | b'2' | b'3' => {
+                self.pace = key - b'0';
+                return true;
+            }
+            b' ' => {
+                self.seen = f64::MIN;
+                return true;
+            }
+            // Q, Ctrl+C, Ctrl+D.
+            b'q' | 3 | 4 => return false,
+            _ => return true,
+        };
+        self.way = way;
+        self.running = key.is_ascii_uppercase();
+        self.seen = now;
+        true
+    }
+
+    /// The state `dt` seconds on, at `now`, on the ground at `ground`.
+    fn step(&mut self, now: f64, dt: f32, ground: f32, like: &PlayerState) -> PlayerState {
+        // A held key repeats within this; a little over the wait before the
+        // first repeat.
+        let held = now - self.seen < 700.0;
+        let pace = if self.running { self.pace.max(2) } else { self.pace };
+        let (speed, gait) = match (held, pace) {
+            (false, _) => (0.0, Gait::Still),
+            (true, 3) => (7.0, Gait::Sprint),
+            (true, 2) => (4.2, Gait::Run),
+            (true, _) => (1.75, Gait::Walk),
+        };
+        self.at = [
+            self.at[0] + self.way[0] * speed * dt,
+            self.at[1] + self.way[1] * speed * dt,
+            ground,
+        ];
+        if held {
+            // The title's count: 0 is north, counter-clockwise.
+            self.heading = (-self.way[0]).atan2(self.way[1]).rem_euclid(std::f32::consts::TAU);
+        }
+        PlayerState {
+            position: self.at,
+            velocity: [self.way[0] * speed, self.way[1] * speed, 0.0],
+            heading: self.heading,
+            gait,
+            flags: 0,
+            ..*like
+        }
+    }
+}
+
+/// Where the answers of the last time are kept: beside the program.
+fn remembered() -> Option<std::path::PathBuf> {
+    Some(std::env::current_exe().ok()?.parent()?.join("xmem-online-test.txt"))
+}
+
+/// Asks `what`, offering `last` (taken with Enter).
+fn ask(what: &str, last: &str) -> String {
+    use std::io::Write;
+    if last.is_empty() {
+        print!("{what}: ");
+    } else {
+        print!("{what} [{last}]: ");
+    }
+    let _ = std::io::stdout().flush();
+    let mut line = String::new();
+    let _ = std::io::stdin().read_line(&mut line);
+    let line = line.trim();
+    if line.is_empty() { last.to_owned() } else { line.to_owned() }
+}
+
+/// Opened without anything said: asks what is needed to reach a host. The
+/// server (`address:port`), the password and the name.
+fn asked() -> (String, String, String) {
+    let last = remembered()
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .unwrap_or_default();
+    let was = |name: &str| {
+        last.lines()
+            .find_map(|l| l.strip_prefix(name)?.strip_prefix('='))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    println!("xmem online test player: a second player in the host's game, steered from this keyboard.");
+    println!("The host needs xmem online hosting with \"Test players\" on (F1, Online).\n");
+    let mut address = String::new();
+    while address.is_empty() {
+        address = ask("Host address", &was("address"));
+    }
+    let or = |last: String, otherwise: &str| if last.is_empty() { otherwise.to_owned() } else { last };
+    let port = ask("Port", &or(was("port"), "47600"));
+    let password = ask("Session password (Enter if none)", "");
+    let name = ask("Your name", &or(was("name"), "Tester"));
+    if let Some(file) = remembered() {
+        let _ = std::fs::write(file, format!("address={address}\nport={port}\nname={name}\n"));
+    }
+    println!();
+    // An address that names its own port keeps it.
+    let server = if address.contains(':') { address } else { format!("{address}:{port}") };
+    (server, password, name)
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1).peekable();
+    let opened_bare = args.peek().is_none();
+    let (bare_server, bare_key, bare_name) = if opened_bare { asked() } else { Default::default() };
+    let first = if opened_bare { Some(bare_server) } else { args.next() };
+    let Some(server) = first else {
+        eprintln!("usage: shadow <server[:port]> [--key PW] [--name NAME] [--keys] [--side M] [--delay MS] [--circle R] [--at X,Y,Z]");
+        std::process::exit(2);
+    };
+    let (mut key, mut name, mut side, mut delay, mut circle) =
+        (String::new(), "Shadow".to_owned(), 3.0f32, 1000.0f64, None::<f32>);
+    let mut centre: Option<PlayerState> = None;
+    let mut by_keys = false;
+    if opened_bare {
+        (key, name, by_keys) = (bare_key, bare_name, true);
+    }
+    while let Some(arg) = args.next() {
+        if arg == "--keys" {
+            by_keys = true;
+            continue;
+        }
+        let value = args.next().unwrap_or_default();
+        match arg.as_str() {
+            "--key" => key = value,
+            "--name" => name = value,
+            "--side" => side = value.parse().unwrap_or(side),
+            "--delay" => delay = value.parse().unwrap_or(delay),
+            "--circle" => circle = value.parse().ok(),
+            "--at" => {
+                let at: Vec<f32> = value.split(',').filter_map(|c| c.parse().ok()).collect();
+                if let [x, y, z] = at[..] {
+                    centre = Some(PlayerState {
+                        position: [x, y, z],
+                        ..PlayerState::default()
+                    });
+                }
+            }
+            other => {
+                eprintln!("unknown: {other}");
+                std::process::exit(2);
+            }
+        }
+    }
+    let mut client = match Client::connect_as(&server, &name, &key, true) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("{server}: {e}");
+            if opened_bare {
+                ask("Press Enter to close", "");
+            }
+            std::process::exit(1);
+        }
+    };
+    println!("asking {} in as {name}...", client.server());
+    let pressed = by_keys.then(|| {
+        println!("W A S D or the arrow keys: walk north, west, south, east while held; with Shift: run;");
+        println!("1 2 3: walk, run, sprint for good; Space: stop; Q: end.\r");
+        keys()
+    });
+    let mut steered: Option<Steered> = None;
+    let mut stepped = 0.0f64;
+    let start = Instant::now();
+    let mut phase = Phase::Off;
+    let mut seen: VecDeque<(f64, PlayerState)> = VecDeque::new();
+    let mut said = Instant::now();
+    loop {
+        let now = start.elapsed().as_secs_f64() * 1000.0;
+        // The first other player, as they were `delay` ms ago.
+        if let Some(view) = client.views(now).into_iter().next() {
+            if centre.is_none() {
+                println!("{} is at {:?}\r", view.name, view.state.position);
+                centre = Some(view.state);
+            }
+            seen.push_back((now, view.state));
+        }
+        while seen.len() > 1 && seen[1].0 <= now - delay {
+            seen.pop_front();
+        }
+        // The keyboard's player: beside the first other player at first,
+        // then where the keys take it, on that player's ground.
+        if by_keys && steered.is_none()
+            && let Some(c) = centre
+        {
+            steered = Some(Steered {
+                at: [c.position[0] + 2.0, c.position[1], c.position[2]],
+                way: [0.0, 1.0],
+                seen: f64::MIN,
+                running: false,
+                pace: 1,
+                heading: c.heading,
+            });
+            stepped = now;
+            println!("in the world beside them: steer with the keys\r");
+        }
+        let mut ended = false;
+        if let (Some(pressed), Some(player)) = (&pressed, steered.as_mut()) {
+            while let Ok(key) = pressed.try_recv() {
+                ended |= !player.key(key, now);
+            }
+        } else if let Some(pressed) = &pressed {
+            // Not in the world yet: only the key that ends is heard.
+            while let Ok(key) = pressed.try_recv() {
+                ended |= matches!(key.to_ascii_lowercase(), b'q' | 3 | 4);
+            }
+        }
+        if ended {
+            client.bye();
+            restore_terminal();
+            println!("ended");
+            if opened_bare {
+                ask("Press Enter to close", "");
+            }
+            return;
+        }
+        let mine = match (circle, centre) {
+            _ if by_keys => steered.as_mut().and_then(|player| {
+                let like = centre?;
+                // Their ground now, if they are still seen.
+                let ground = seen.back().map_or(player.at[2], |(_, s)| s.position[2]);
+                let dt = ((now - stepped) / 1000.0) as f32;
+                stepped = now;
+                Some(player.step(now, dt, ground, &like))
+            }),
+            (Some(radius), Some(c)) => {
+                // Once round in 2 pi r / 1.5 seconds: a walk.
+                let angle = (now / 1000.0) as f32 * 1.5 / radius.max(0.5);
+                let (sin, cos) = angle.sin_cos();
+                Some(PlayerState {
+                    position: [c.position[0] + radius * cos, c.position[1] + radius * sin, c.position[2]],
+                    velocity: [-1.5 * sin, 1.5 * cos, 0.0],
+                    // Facing along the circle: a quarter turn on from the
+                    // spoke, in the title's count (0 is north).
+                    heading: angle.rem_euclid(std::f32::consts::TAU),
+                    gait: Gait::Walk,
+                    flags: 0,
+                    ..c
+                })
+            }
+            (None, _) => seen.front().filter(|(t, _)| *t <= now - delay).map(|(_, s)| {
+                let mut s = *s;
+                let shift = |at: [f32; 3], heading: f32| {
+                    let (sin, cos) = heading.sin_cos();
+                    [at[0] + cos * side, at[1] + sin * side, at[2]]
+                };
+                s.position = shift(s.position, s.heading);
+                s.vehicle.position = shift(s.vehicle.position, s.vehicle.rotation[2]);
+                s
+            }),
+            _ => None,
+        };
+        client.turn(now, mine.as_ref());
+        if client.phase != phase {
+            phase = client.phase;
+            println!("{phase:?}{}\r", client.id.map_or(String::new(), |id| format!(", as player {}", id + 1)));
+        }
+        if said.elapsed() >= Duration::from_secs(5) {
+            said = Instant::now();
+            let names: Vec<&str> = client.roster.iter().map(|m| m.name.as_str()).collect();
+            match &mine {
+                Some(s) => println!(
+                    "in session with {names:?}; sending {:?} at {:.1?}{}\r",
+                    s.gait,
+                    s.position,
+                    if s.has(victory_online::flag::IN_VEHICLE) { ", in a vehicle" } else { "" }
+                ),
+                None if phase == Phase::Joined => {
+                    println!("in session with {names:?}; waiting for another player to be in the world\r")
+                }
+                None if phase == Phase::Refused(victory_online::proto::Refusal::TestOff) => println!(
+                    "turned away: the host does not let test players in. In the host's game: F1, Online, Test players: 1\r"
+                ),
+                None => println!("not in: {phase:?} (the address, the port or the password?)\r"),
+            }
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}

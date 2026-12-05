@@ -4,10 +4,61 @@
 # Format: comment lines above a NAME=default line are its description;
 # "# label: Name" is what the menu calls it; "# group: Name" starts a section;
 # "# choices: a|b|c" lists the values the menu cycles through (default 0|1);
+# "# input: text" makes it a typed word (letters, digits, - _ .) instead, and
+# "# input: number" a typed number;
 # the value after "=" is what applies when nothing sets it, shown by the menu
 # (it is not applied from here; empty: unset).
 # Your values go in run.conf, which the menu shows and edits (or on the command
 # line, for one run).
+
+# group: Online
+
+# Story mode with friends (xmem online). host: this PC runs the session and
+# the others join it. join: play in the session at "Host address". Each player
+# sees the others walk and drive; shots, traffic and missions stay each
+# player's own.
+# choices: host|join
+# label: Session
+VICTORY_ONLINE_SESSION=off
+
+# To join: the host's address (an IP address or a name), without the port.
+# input: text
+# label: Host address
+VICTORY_ONLINE_SERVER=
+
+# The session's UDP port, any free one from 1024 to 65535: type its number. The
+# host opens it (and forwards it in the router for friends outside the home
+# network); everyone else sets the same number.
+# input: number
+# label: Port
+VICTORY_ONLINE_PORT=47600
+
+# For friends outside your home network: while you host, your router is asked
+# (UPnP) to pass the session's port in to this PC, and to stop when you stop.
+# The line under these rows then shows the address to give them. Set a session
+# password with it.
+# label: Open to the internet
+VICTORY_ONLINE_INTERNET=
+
+# For trying the session without a second game: while you host, lets test
+# players in (the one steered by keys from another PC, the one that repeats
+# you). Off, they are turned away; players with the game are not affected. The
+# line under these rows says who is in and from where: "Keys (test, from the
+# internet)".
+# label: Test players
+VICTORY_ONLINE_TEST=
+
+# The name the others see. Not set: the local gamertag (VICTORY_GAMERTAG),
+# else "Player".
+# input: text
+# label: Player name
+VICTORY_ONLINE_NAME=Player
+
+# The session's password: the same for everyone in it, and only those who have
+# it can join. Letters, digits, - _ and .
+# input: text
+# label: Session password
+VICTORY_ONLINE_KEY=
 
 # group: Graphics
 

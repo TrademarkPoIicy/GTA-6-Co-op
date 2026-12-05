@@ -38,6 +38,26 @@ choices or the accepted range.
 
 Set `VICTORY_GAMERTAG` in `run.conf` to change the local display name returned by the user API. The value accepts 1–15 printable ASCII bytes (quote it if it contains spaces); unset, empty or invalid values use `Player`. This does not change the local user ID or an Xbox account. Restart the game after changing it.
 
+### Online (xmem online)
+
+Story mode shared between friends: each player's game shows the others, on
+foot and in vehicles. Off unless the game is started with `VICTORY_ONLINE=1`
+(the xmem online launcher passes it); the F1 menu then has these rows, and
+what they ask for takes effect at once, without a restart. See
+[tools/online/README.md](../tools/online/README.md).
+
+| Setting | Default | Effect |
+|---|---|---|
+| `VICTORY_ONLINE` | unset | `1`: xmem online is in this run (the layer's place among the title's scripts, and the menu's Online rows) |
+| `VICTORY_ONLINE_SESSION` | off | `host`: run the session server here and play in it; `join`: play in the session at `VICTORY_ONLINE_SERVER` |
+| `VICTORY_ONLINE_SERVER` | unset | The host's address, to join |
+| `VICTORY_ONLINE_PORT` | `47600` | The session's UDP port, any free one from 1024 to 65535; the same for everyone |
+| `VICTORY_ONLINE_INTERNET` | unset | `1`: while hosting, ask the home router (UPnP) to pass the session's port in, so friends outside the home network can join; taken back when hosting stops |
+| `VICTORY_ONLINE_TEST` | unset | `1`: while hosting, let test players in (steered by keys from another PC, or repeating a player), for trying the session without a second game |
+| `VICTORY_ONLINE_NAME` | `VICTORY_GAMERTAG`, else `Player` | The name the others see |
+| `VICTORY_ONLINE_KEY` | unset | The session password, the same for everyone; only its holders can join |
+| `VICTORY_ONLINE_DEBUG` | unset | A port on this machine only that runs test lines on the title's script thread (for work on xmem online) |
+
 ### Input and audio
 
 | Setting | Default | Values | Effect |

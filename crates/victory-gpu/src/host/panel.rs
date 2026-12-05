@@ -344,17 +344,75 @@ fn leave_with(m: &menu::Menu, restart: Option<&str>) {
     std::process::exit(0);
 }
 
+/// The keys a typed setting takes, each with what it types plain and with
+/// Shift; 8 (Backspace) takes the last character off.
+const TYPED: [(u16, char, char); 51] = {
+    let mut keys = [(0u16, ' ', ' '); 51];
+    let mut i = 0;
+    // The digit row and the number pad.
+    while i < 10 {
+        keys[i] = (0x30 + i as u16, (b'0' + i as u8) as char, (b'0' + i as u8) as char);
+        keys[10 + i] = (0x60 + i as u16, (b'0' + i as u8) as char, (b'0' + i as u8) as char);
+        i += 1;
+    }
+    i = 0;
+    while i < 26 {
+        keys[20 + i] = (0x41 + i as u16, (b'a' + i as u8) as char, (b'A' + i as u8) as char);
+        i += 1;
+    }
+    keys[46] = (0xbe, '.', '.'); // the period key
+    keys[47] = (0x6e, '.', '.'); // the number pad's
+    keys[48] = (0xbd, '-', '_'); // the minus key
+    keys[49] = (0x6d, '-', '-'); // the number pad's
+    keys[50] = (0x08, '\u{8}', '\u{8}');
+    keys
+};
+
+/// The session the Online rows asked for last, to tell a change by.
+static ONLINE_ASKED: std::sync::Mutex<Option<victory_online::Settings>> =
+    std::sync::Mutex::new(None);
+
+/// Whether this run has xmem online in it (`VICTORY_ONLINE=1`).
+fn online_built_in() -> bool {
+    std::env::var("VICTORY_ONLINE").is_ok_and(|v| v.trim() == "1")
+}
+
+/// Starts, changes or ends the session if the menu's Online rows ask for
+/// another than the one that runs. Why one did not start shows on the
+/// rows' "Now:" line.
+fn online_apply(m: &menu::Menu) {
+    if !online_built_in() {
+        return;
+    }
+    let asked = victory_online::Settings::from(|name| m.get(name).map(str::to_owned));
+    let mut last = ONLINE_ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    let before = last.get_or_insert_with(victory_online::Settings::from_env);
+    if *before == asked {
+        return;
+    }
+    *before = asked.clone();
+    drop(last);
+    tracing::info!(mode = ?asked.mode, server = %asked.server, port = asked.port, "online: the menu asks for another session");
+    if let Err(why) = victory_online::start(&asked) {
+        tracing::warn!(%why, "online: the session did not start");
+    }
+}
+
 /// Keys of the menu, edge-detected: F1, Esc, Up, Down, Left, Right, Delete,
-/// Return, F10.
+/// Return, F10; and, on a typed setting, the keys that type.
 #[derive(Default)]
 struct MenuKeys {
     held: u16,
+    typed: u64,
+    /// When the menu was last drawn again for the session's sake.
+    refreshed: Option<Instant>,
 }
 
 impl MenuKeys {
     fn poll(&mut self) {
         if !menu::enabled() || !foreground_is_ours() {
             self.held = 0;
+            self.typed = 0;
             return;
         }
         const KEYS: [u16; 9] = [
@@ -368,10 +426,51 @@ impl MenuKeys {
         }
         let pressed = held & !self.held;
         self.held = held;
+        let mut guard = MENU.lock().unwrap_or_else(|e| e.into_inner());
+        // A typed setting: its keys, as they go down.
+        if let Some(m) = guard.as_mut().filter(|m| m.typing()) {
+            let mut typed = 0u64;
+            for (i, &(vk, _, _)) in TYPED.iter().enumerate() {
+                if key_down(vk) {
+                    typed |= 1 << i;
+                }
+            }
+            let went_down = typed & !self.typed;
+            self.typed = typed;
+            let shift = key_down(VK_SHIFT);
+            let mut edited = false;
+            for (i, &(_, plain, shifted)) in TYPED.iter().enumerate() {
+                if went_down & (1 << i) == 0 {
+                    continue;
+                }
+                edited |= match if shift { shifted } else { plain } {
+                    '\u{8}' => m.backspace(),
+                    c => m.type_char(c),
+                };
+            }
+            if edited {
+                if let Some(path) = menu_file()
+                    && let Err(e) = m.save(&path)
+                {
+                    tracing::warn!(error = %e, "menu: settings not saved");
+                }
+                MENU_CHANGED.store(true, Ordering::Relaxed);
+            }
+        } else {
+            self.typed = 0;
+        }
+        // The session's state changes by itself: the Online rows show it.
+        if let Some(m) = guard.as_ref()
+            && online_built_in()
+            && m.settings.get(m.selected).is_some_and(|s| s.group == "Online")
+            && self.refreshed.is_none_or(|t| t.elapsed() >= Duration::from_millis(500))
+        {
+            self.refreshed = Some(Instant::now());
+            MENU_CHANGED.store(true, Ordering::Relaxed);
+        }
         if pressed == 0 {
             return;
         }
-        let mut guard = MENU.lock().unwrap_or_else(|e| e.into_inner());
         let open = guard.is_some();
         let toggled = pressed & 1 != 0 || (open && pressed & 2 != 0);
         if toggled {
@@ -379,6 +478,10 @@ impl MenuKeys {
         }
         if toggled {
             *guard = if open {
+                // What the Online rows ask for takes effect as the menu closes.
+                if let Some(m) = guard.as_ref() {
+                    online_apply(m);
+                }
                 None
             } else {
                 Some(menu::Menu::load(
@@ -423,6 +526,10 @@ impl MenuKeys {
                     }
                 }
             }
+            // The Online rows take effect at once: a chosen value as it is
+            // chosen, a typed one as its row is left (this runs on Up and
+            // Down too, and does nothing when nothing changed).
+            online_apply(m);
         }
         MENU_CHANGED.store(true, Ordering::Relaxed);
     }
@@ -1667,6 +1774,10 @@ impl GdiSurface {
             let (val, default) = m.effective(i);
             let (val, col) = match (val.is_empty(), default) {
                 _ if m.attention_for(i).is_some() => ("! needs attention".to_owned(), COL_RED),
+                // A typed value, with where the next character goes.
+                _ if chosen && m.settings[i].text => {
+                    (format!("{}_", m.value(i).unwrap_or_default()), COL_CYAN)
+                }
                 (true, _) => ("not set".to_owned(), COL_DIM),
                 (false, true) => (format!("{val} (default)"), COL_DIM),
                 (false, false) => (val.to_owned(), if chosen { COL_CYAN } else { COL_GREEN }),
@@ -1701,14 +1812,32 @@ impl GdiSurface {
                 COL_TEXT,
             );
         }
-        if let Some(s) = m.settings.get(m.selected) {
+        let online = m
+            .settings
+            .get(m.selected)
+            .is_some_and(|s| s.group == "Online");
+        if online {
+            // Where the session stands, and who is in it.
+            let status = victory_online::status();
+            let mut note = format!("Now: {}", status.line());
+            if !status.members.is_empty() {
+                note = format!("{note}: {}", status.who());
+            }
+            self.text(self.font_reg, 9, y + 52, wide - 18, &note, COL_GREEN);
+        } else if let Some(s) = m.settings.get(m.selected) {
             let note = format!("Changes the setting: {}", s.name);
             self.text(self.font_reg, 9, y + 52, wide - 18, &note, COL_GREEN);
         }
-        let footer = if saved {
-            "Up/Down select  Left/Right change  Del reset  Enter apply  F10 save and restart  F1 close"
-        } else {
+        let footer = if !saved {
             "VICTORY_MENU_FILE is not set: changes are not saved"
+        } else if m.typing_number() {
+            "Up/Down select  type the number  Backspace  Del back to the default  F1 close"
+        } else if m.typing() {
+            "Up/Down select  type letters, digits, - _ .  Backspace  Del clear  F1 close"
+        } else if online {
+            "Up/Down select  Left/Right change  Del reset  F1 close   (takes effect at once: no F10)"
+        } else {
+            "Up/Down select  Left/Right change  Del reset  Enter apply  F10 save and restart  F1 close"
         };
         self.text(self.font_reg, 9, y + 68, wide - 18, footer, COL_DIM);
         self.text(
@@ -1716,7 +1845,16 @@ impl GdiSurface {
             9,
             y + 82,
             wide - 18,
-            "Changes are saved at once; they apply when the game restarts.",
+            // Hosting: what to tell the friends.
+            match online.then(|| victory_online::status().addresses()) {
+                Some(addresses) if !addresses.is_empty() => addresses,
+                Some(_) => {
+                    "Online rows take effect at once (a typed row: when you leave it). No restart."
+                        .to_owned()
+                }
+                None => "Changes are saved at once; they apply when the game restarts.".to_owned(),
+            }
+            .as_str(),
             COL_AMBER,
         );
     }
@@ -2493,6 +2631,39 @@ mod tests {
         // SAFETY: the DIB is `w * h * 4` bytes.
         out.extend_from_slice(unsafe { std::slice::from_raw_parts(surf.bits, size) });
         std::fs::write(path, out).unwrap();
+    }
+
+    /// Renders the settings menu, on its Online rows, into BMPs in the folder
+    /// `VICTORY_PANEL_PREVIEW` names:
+    /// `cargo test -p victory-gpu panel::tests::preview_online_menu -- --ignored`.
+    #[test]
+    #[ignore]
+    fn preview_online_menu() {
+        let dir = std::path::PathBuf::from(
+            std::env::var("VICTORY_PANEL_PREVIEW").unwrap_or_else(|_| ".".to_owned()),
+        );
+        let settings = menu::parse_defs(include_str!("../../../../run.conf.default"));
+        let conf = "VICTORY_ONLINE_SESSION=join\nVICTORY_ONLINE_SERVER=192.168.1.20\nVICTORY_ONLINE_NAME=Sam\n";
+        // Hosting, so that the rows' two lines of state show (a port of this
+        // machine for the length of the test; the router is not asked).
+        let hosted = victory_online::start(&victory_online::Settings {
+            mode: victory_online::Mode::Host,
+            port: 47_698,
+            name: "Sam".into(),
+            ..victory_online::Settings::default()
+        });
+        std::thread::sleep(Duration::from_millis(400));
+        for row in [0usize, 1, 4] {
+            let mut m = menu::Menu::new(settings.clone(), conf);
+            (0..row).for_each(|_| m.down());
+            let (wide, tall) = menu_size(m.lines().len());
+            let surf = GdiSurface::new(wide, tall, menu_advance(2560, 1440, m.lines().len())).unwrap();
+            surf.paint_menu(&m, true);
+            write_bmp(&dir.join(format!("menu-online-row{row}.bmp")), &surf);
+        }
+        if hosted.is_ok() {
+            victory_online::stop();
+        }
     }
 
     /// Renders the HUD with GDI into BMPs in the folder `VICTORY_PANEL_PREVIEW`

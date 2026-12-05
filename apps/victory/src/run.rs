@@ -424,6 +424,10 @@ pub fn run(
         // The PadHaptics submix on the DualSense's actuators (VICTORY_DUALSENSE).
         // SAFETY: as above.
         unsafe { victory_loader::haptics::apply_asked(image.base(), size) };
+        // xmem online (VICTORY_ONLINE=1; off without it): the layer's seat
+        // among the title's scripts, for the other players.
+        // SAFETY: as above.
+        unsafe { victory_loader::online::install(image.base(), size) };
     }
     // The title's Series X streaming heap (VICTORY_TILE_HEAP_MB, off without
     // it): smaller, for 16 GB of RAM.

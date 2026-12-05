@@ -1,3 +1,64 @@
+# The Beginning of 6M
+
+Story mode shared between friends. Each player runs
+their own game on their own PC, and the layer shows the others in it,
+walking and driving. The game itself is given no network (the layer keeps it
+offline, as it always has); what travels between players is the layer's own,
+sealed with the session's password, to a session one of the players hosts.
+
+This repository is [VIctory xmem](https://github.com/lobomfz/VIctory-xmem)
+(itself [VIctory](https://github.com/Marvisak/VIctory) for Linux with an AMD
+card) with The Beginning of 6M built in. It contains source code only: nothing of the game.
+Every player needs their own lawfully obtained copy, the same build.
+
+## Install
+
+**Linux**, one line: the test player and the session server (they need no
+game):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/get.sh | bash
+```
+
+To play, give it your set-up VIctory xmem checkout (Linux, AMD card); it
+then builds the game program with it built in and makes a "The Beginning of 6M"
+desktop icon:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/get.sh | XMEM_GAME=/path/to/xmem bash
+```
+
+**Windows**, one line (PowerShell): downloads the test player and opens it.
+
+```powershell
+curl.exe -L -o 6M-test-player.exe https://github.com/TrademarkPoIicy/The-Beginning-of-6M/releases/latest/download/6M-test-player-windows.exe; .\6M-test-player.exe
+```
+
+The test player is a second player steered with W A S D: it asks for the
+host's address, port and password, and a character then moves in the host's
+game. It is how to check that a host can be reached before anything else.
+**Playing from Windows is not there yet:** the layer in this repository runs
+on Linux with an AMD card only, and this has not been built into the Windows
+builds of VIctory.
+
+## Where it stands
+
+Early. What has been seen working: hosting from the game's F1 menu, joining
+over a home network, over Tailscale and from the internet (the host's router
+is asked to open the port), the others' characters appearing and following
+on foot, the test player. Not yet: a second full game seen from both sides,
+vehicles in play, anything of shots, damage, traffic, weather or missions
+(each game stays its own world with the others moving through it).
+
+How to host, join, test and tune: [tools/online/README.md](tools/online/README.md).
+The code: `crates/victory-online` (the session: what is sent, the server, the
+client, the router) and `crates/victory-loader/src/online*` (the game side).
+
+GPL-3.0-or-later, as the layer it is built into. What follows is that
+layer's own README.
+
+---
+
 # VIctory xmem
 
 [VIctory](https://github.com/Marvisak/VIctory) on Linux with an AMD card.

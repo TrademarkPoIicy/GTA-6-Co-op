@@ -18,20 +18,44 @@ pub struct Setting {
     pub help: String,
     pub choices: Vec<String>,
     pub default: String,
+    /// Its value is typed, not chosen (`# input: text`): a word of letters,
+    /// digits, `-`, `_` and `.`, which is all a `run.conf` value the menu
+    /// shows may hold.
+    pub text: bool,
+    /// A typed value of digits only (`# input: number`), at most
+    /// [`NUMBER_MAX`] of them.
+    pub digits: bool,
+}
+
+/// The longest number typed into a number setting: a port has five digits.
+pub const NUMBER_MAX: usize = 5;
+
+/// The longest value typed into a text setting.
+pub const TEXT_MAX: usize = 40;
+
+/// Whether `c` may be part of a value the menu shows and writes.
+pub fn plain_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || "-_.".contains(c)
 }
 
 /// The settings in the text of `run.conf.default`: comment lines above a
 /// `NAME=default` line describe it, `# label: Name` is what the menu calls
-/// it, `# group: Name` starts a section, and `# choices: a|b|c` lists its
-/// values (else `0|1`). Anything that isn't a plain variable name is skipped.
+/// it, `# group: Name` starts a section, `# choices: a|b|c` lists its
+/// values (else `0|1`), and `# input: text` (or `# input: number`, digits
+/// only) makes it a typed one. Anything that isn't a plain variable name is
+/// skipped.
 pub fn parse_defs(text: &str) -> Vec<Setting> {
     let mut out = Vec::new();
     let (mut help, mut choices): (Vec<&str>, Option<Vec<String>>) = (Vec::new(), None);
     let (mut label, mut group): (Option<&str>, &str) = (None, "");
+    let (mut typed, mut digits) = (false, false);
     for line in text.lines().map(str::trim) {
         if let Some(c) = line.strip_prefix('#') {
             let c = c.trim();
-            if let Some(name) = c.strip_prefix("label:") {
+            if let Some(kind) = c.strip_prefix("input:") {
+                digits = kind.trim() == "number";
+                typed = digits || kind.trim() == "text";
+            } else if let Some(name) = c.strip_prefix("label:") {
                 label = Some(name.trim());
             } else if let Some(name) = c.strip_prefix("group:") {
                 group = name.trim();
@@ -51,17 +75,21 @@ pub fn parse_defs(text: &str) -> Vec<Setting> {
                     group: group.to_owned(),
                     name: name.to_owned(),
                     help: help.join(" "),
-                    choices: choices
-                        .take()
-                        .unwrap_or_else(|| vec!["0".into(), "1".into()]),
+                    choices: match choices.take() {
+                        Some(list) => list,
+                        None if typed => Vec::new(),
+                        None => vec!["0".into(), "1".into()],
+                    },
                     default: default.to_owned(),
+                    text: typed,
+                    digits,
                 });
             }
             help.clear();
-            (choices, label) = (None, None);
+            (choices, label, typed, digits) = (None, None, false, false);
         } else {
             help.clear();
-            (choices, label) = (None, None);
+            (choices, label, typed, digits) = (None, None, false, false);
         }
     }
     out
@@ -249,7 +277,12 @@ impl Menu {
     pub fn load(defs: &Path, conf: &Path, state: &Path) -> Menu {
         let defs_text = std::fs::read_to_string(defs).unwrap_or_default();
         let conf_text = std::fs::read_to_string(conf).unwrap_or_default();
-        let mut menu = Menu::new(parse_defs(&defs_text), &conf_text);
+        let mut settings = parse_defs(&defs_text);
+        // The Online rows are for a run that has xmem online in it.
+        if !std::env::var("VICTORY_ONLINE").is_ok_and(|v| v.trim() == "1") {
+            settings.retain(|s| s.group != "Online");
+        }
+        let mut menu = Menu::new(settings, &conf_text);
         menu.presets = load_presets(defs, &menu.settings);
         menu.fill_from_preset();
         menu.attention = read_attention(&attention_file(state));
@@ -425,6 +458,10 @@ impl Menu {
             }
             return;
         };
+        // A typed value is not one of a list.
+        if choices.is_empty() {
+            return;
+        }
         let at = match &self.values[self.selected] {
             None => 0,
             Some(v) => choices.iter().position(|c| c == v).map_or(0, |i| i + 1),
@@ -460,6 +497,56 @@ impl Menu {
 
     pub fn value(&self, row: usize) -> Option<&str> {
         self.values[row].as_deref()
+    }
+
+    /// What `run.conf` is to set the setting `name` to, if anything.
+    pub fn get(&self, name: &str) -> Option<&str> {
+        let row = self.settings.iter().position(|s| s.name == name)?;
+        self.explicit[row].as_deref()
+    }
+
+    /// Whether the selected row's value is typed.
+    pub fn typing(&self) -> bool {
+        self.settings.get(self.selected).is_some_and(|s| s.text)
+    }
+
+    /// Whether the selected row's typed value is a number.
+    pub fn typing_number(&self) -> bool {
+        self.settings.get(self.selected).is_some_and(|s| s.digits)
+    }
+
+    /// Adds `c` to the selected row's typed value; whether it was taken.
+    pub fn type_char(&mut self, c: char) -> bool {
+        if !self.typing() || !plain_char(c) {
+            return false;
+        }
+        let number = self.typing_number();
+        if number && !c.is_ascii_digit() {
+            return false;
+        }
+        let mut value = self.explicit[self.selected].clone().unwrap_or_default();
+        if value.len() >= if number { NUMBER_MAX } else { TEXT_MAX } {
+            return false;
+        }
+        value.push(c);
+        self.explicit[self.selected] = Some(value);
+        self.values[self.selected].clone_from(&self.explicit[self.selected]);
+        true
+    }
+
+    /// Takes the last character off the selected row's typed value (the
+    /// last one leaves it not set); whether there was one.
+    pub fn backspace(&mut self) -> bool {
+        if !self.typing() {
+            return false;
+        }
+        let Some(mut value) = self.explicit[self.selected].clone() else {
+            return false;
+        };
+        value.pop();
+        self.explicit[self.selected] = (!value.is_empty()).then_some(value);
+        self.values[self.selected].clone_from(&self.explicit[self.selected]);
+        true
     }
 
     /// What applies for `row`: its value, else the default (`true`).
@@ -523,10 +610,7 @@ fn set_in(conf: &str, name: &str) -> Option<String> {
         .iter()
         .find_map(|&q| value.strip_prefix(q)?.strip_suffix(q))
         .unwrap_or(value);
-    let plain = value
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
-    (!value.is_empty() && plain).then(|| value.to_owned())
+    (!value.is_empty() && value.chars().all(plain_char)).then(|| value.to_owned())
 }
 
 /// Sets `name` in `lines` (its last line that sets it, else its commented
@@ -606,7 +690,7 @@ mod tests {
         assert!(s.len() >= 24);
         assert!(
             s.iter()
-                .all(|s| !s.help.is_empty() && !s.choices.is_empty())
+                .all(|s| !s.help.is_empty() && (s.text || !s.choices.is_empty()))
         );
         assert!(
             s.iter()
@@ -892,10 +976,63 @@ mod tests {
         let settings = parse_defs(include_str!("../../../run.conf.default"));
         let mut groups: Vec<&str> = settings.iter().map(|s| s.group.as_str()).collect();
         groups.dedup();
-        assert_eq!(groups, ["Graphics", "Performance", "Misc", "Menu"]);
+        assert_eq!(groups, ["Online", "Graphics", "Performance", "Misc", "Menu"]);
         for s in &settings {
             assert_ne!(s.label, s.name, "{} has no label", s.name);
         }
+    }
+
+    #[test]
+    fn a_typed_setting_takes_plain_characters() {
+        let defs = "# The name.\n# input: text\n# label: Name\nNAME=\n# A switch.\nSWITCH=\n";
+        let settings = parse_defs(defs);
+        assert!(settings[0].text && settings[0].choices.is_empty());
+        assert!(!settings[1].text && settings[1].choices == ["0", "1"]);
+        let mut m = Menu::new(settings, "SWITCH=1\n");
+        assert!(m.typing());
+        for c in "W3t-Su1t.".chars() {
+            assert!(m.type_char(c));
+        }
+        // Not a character a value may hold; and Left/Right do not cycle it.
+        assert!(!m.type_char(' ') && !m.type_char(':') && !m.type_char('$'));
+        m.change(1);
+        assert_eq!(m.get("NAME"), Some("W3t-Su1t."));
+        assert!(m.backspace());
+        assert_eq!(m.apply("SWITCH=1\n"), "SWITCH=1\nNAME=W3t-Su1t\n");
+        // What was typed reads back.
+        let again = Menu::new(parse_defs(defs), &m.apply(""));
+        assert_eq!(again.get("NAME"), Some("W3t-Su1t"));
+        // Emptied, it is not set.
+        (0..8).for_each(|_| {
+            m.backspace();
+        });
+        assert_eq!(m.get("NAME"), None);
+        assert!(!m.backspace());
+        // No more than a value's length.
+        (0..TEXT_MAX + 5).for_each(|_| {
+            m.type_char('a');
+        });
+        assert_eq!(m.get("NAME").map(str::len), Some(TEXT_MAX));
+        // A row that is not typed takes nothing.
+        m.down();
+        assert!(!m.typing() && !m.type_char('a') && !m.backspace());
+    }
+
+    #[test]
+    fn a_number_setting_takes_digits_only() {
+        let defs = "# The port.\n# input: number\n# label: Port\nPORT=47600\n";
+        let settings = parse_defs(defs);
+        assert!(settings[0].text && settings[0].digits && settings[0].choices.is_empty());
+        let mut m = Menu::new(settings, "");
+        // Not set: the default shows; typing starts a value of its own.
+        assert_eq!(m.effective(0), ("47600", true));
+        assert!(!m.type_char('a') && !m.type_char('.') && !m.type_char('-'));
+        for c in "250001".chars() {
+            m.type_char(c);
+        }
+        // Five digits at most.
+        assert_eq!(m.get("PORT"), Some("25000"));
+        assert_eq!(m.apply(""), "PORT=25000\n");
     }
 
     #[test]

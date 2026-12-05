@@ -32,6 +32,8 @@ pub mod frame_rate;
 pub mod haptics;
 pub mod keyboard_events;
 pub mod memory_budget;
+#[cfg(windows)]
+pub mod online;
 pub mod pad_effects;
 pub mod prepare;
 #[cfg(all(windows, feature = "diagnostics"))]
