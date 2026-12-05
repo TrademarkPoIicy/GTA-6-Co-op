@@ -16,16 +16,19 @@ sdk=$(readlink -f "$tree/deps/msvc")
 # cargo splits flags on spaces: a space-free name for the SDK.
 link="${XDG_CACHE_HOME:-$HOME/.cache}/victory-msvc-$(printf %s "$sdk" | sha1sum | cut -c1-8)"
 ln -sfn "$sdk" "$link"
-remap="--remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup --remap-path-prefix=$tree=/src --remap-path-prefix=$HOME=/home/user"
+# The folders to rename may hold spaces, which cargo's plain flags are split
+# on: the flags are handed over one by one (separated by the unit separator).
+sep=$'\x1f'
+remap="--remap-path-prefix=$HOME/.cargo=/cargo${sep}--remap-path-prefix=$HOME/.rustup=/rustup${sep}--remap-path-prefix=$tree=/src${sep}--remap-path-prefix=$HOME=/home/user"
 cd "$tree"
 export CARGO_PROFILE_RELEASE_DEBUG=false
-CARGO_PROFILE_RELEASE_STRIP=true RUSTFLAGS="$remap" CARGO_TARGET_DIR="$tree/target/release-host" \
+CARGO_PROFILE_RELEASE_STRIP=true CARGO_ENCODED_RUSTFLAGS="$remap" CARGO_TARGET_DIR="$tree/target/release-host" \
   cargo build --release --locked -p victory-online --bins --examples
 export CC_x86_64_pc_windows_msvc=clang-cl CXX_x86_64_pc_windows_msvc=clang-cl AR_x86_64_pc_windows_msvc=llvm-lib
 export CFLAGS_x86_64_pc_windows_msvc="--target=x86_64-pc-windows-msvc -Wno-unused-command-line-argument -fuse-ld=lld-link -winsysroot $link"
 export CXXFLAGS_x86_64_pc_windows_msvc="$CFLAGS_x86_64_pc_windows_msvc"
 CARGO_BUILD_TARGET=x86_64-pc-windows-msvc CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link \
-  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-Clink-arg=/winsysroot:$link $remap" CARGO_TARGET_DIR="$tree/target/release-win" \
+  CARGO_ENCODED_RUSTFLAGS="-Clink-arg=/winsysroot:$link${sep}$remap" CARGO_TARGET_DIR="$tree/target/release-win" \
   cargo build --release --locked -p victory-online --bins --examples
 cp -f target/release-host/release/xmem-online-server "$out/6M-server-linux"
 cp -f target/release-host/release/examples/shadow "$out/6M-test-player-linux"
