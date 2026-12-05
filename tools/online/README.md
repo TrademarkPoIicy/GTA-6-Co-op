@@ -239,6 +239,42 @@ game.
 Whatever the system, every player needs their own copy of the game, the
 same build.
 
+## The host's story
+
+With the app, a host can hand their story to those who join.
+
+- **The host** answers yes to "Share your story with those who join". The
+  app then says "your story is shared (... KB, your newest save)": what is
+  sent is a copy of the newest save on disk, packed again each time the
+  game saves. Only players with the session's password can fetch it.
+- **A player who joins** answers yes to "Play in the host's story". The
+  story is fetched (a second or two) and kept beside their saves; nothing
+  changes yet. The app then offers it: type `s` and Enter, **then close
+  the game**. Once the game is closed the app puts the host's story in
+  place of the player's saves, and says so. Start the game again, press
+  Continue: it is the host's story, with the host's money, weapons and
+  character. Start the app again and join the host.
+- **Back to your own story:** start the app with the game running, answer
+  `o`, close the game. Your saves are put back, every file as it was.
+
+What happens to the saves, all beside the game's saves folder, in `6m/`:
+the player's own are copied to `6m/backups/<when>/` (the newest ten are
+kept) and then moved, whole, to `6m/own/`; what was played of a host's
+story goes to `6m/stories/<host>-<when>/` when the player leaves it.
+Nothing is deleted, and the settings are left alone (each player keeps
+their own). The saves are changed only while the game is closed, so a
+running game never saves one story over the other; that is why joining a
+story costs one restart of the game.
+
+If the app says the game's saves were not found, the layer keeps them
+somewhere unusual: write `saves_folder=<the folder the save containers are
+in>` into `6m.txt`.
+
+This is the first step of bringing the worlds together. It has been tried
+on stand-in games, not yet in a real one. After it, each game still runs
+its own world from that save on: what one player does in a mission does
+not yet happen in the other's.
+
 ## The indicator
 
 So that a player in the game can tell that it is on: a small sign at the

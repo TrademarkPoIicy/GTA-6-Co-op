@@ -29,7 +29,18 @@ wrong, grey with no session, and for a few seconds who joined or left. It
 takes no clicks and no keys. (It lies over the game's window: a game in
 exclusive full screen on Windows hides it.)
 
-**New, and not yet tried in a real game** (see "Where it stands"). It
+**The host's story.** A host can share their story with those who join:
+the app sends a copy of the host's newest save (the story's progress, the
+money, the weapons, the character). A player who joins and asks for it
+gets it put in place of their own saves once they close their game, and
+their next Continue is in the host's story, with the host's things. Their
+own saves are copied to a backup and set aside whole, never deleted, and
+come back when they start the app again and answer `o`. Each player keeps
+their own settings. (The step after this, keeping the two worlds alike
+while playing, is not there yet: see "Where it stands".)
+
+**New.** The app has attached to a real game and shown another player in
+it; the story handover has not yet been tried in a real game. The app
 changes the running game's code to attach, so save first: a crash is
 possible.
 
@@ -101,23 +112,26 @@ menu, joining over a home network, over Tailscale and from the internet
 (the host's router is asked to open the port), the others' characters
 appearing and following on foot, the test player.
 
-**The app**, tried from end to end on a stand-in for a running game (a
-program whose threads call the two commands the app rides on without
-pause, at the title's own places): the app found it by its code, put its
-part in while those threads ran (over a billion calls, none answered
-wrong), hosted a session a test player joined, then joined a session on a
-server with a test player in it, with the indicator shown over the
-stand-in's window throughout (`tools/online/dev/standin.sh`). On Linux,
-run inside a real running game's Wine, it found the game by its code and
-stopped at its first question. **It has not yet attached to a real game,
-and nothing of it has been run on Windows.** Its source: `apps/sixm` (the app and the part it puts into the game),
+**The app**, in a real game (Linux, this layer): it has attached (every
+command found), hosted, and shown a player who joined. On stand-ins for a
+running game (programs whose threads call the two commands the app rides
+on without pause, at the title's own places; `tools/online/dev/standin.sh`)
+it is tried from end to end at every change: found by its code, its part
+put in while those threads run (over a billion calls, none answered
+wrong), hosting with a test player joining, joining a server, the
+indicator over the stand-in's window, and the story handed from one
+stand-in to another. **The story handover has been tried on stand-ins
+only, and nothing of the app has been run on Windows.** Its source:
+`apps/sixm` (the app and the part it puts into the game),
 `crates/victory-online-game` (the game side, shared with the built-in
 version), `tools/online/6M.sh` (runs it inside the game's Wine on Linux).
 
-**Not yet, either way:** a second full game seen from both sides, vehicles
-in play, anything of shots, damage, traffic, weather or missions (each game
-stays its own world with the others moving through it; bringing the worlds
-together is a later piece of work).
+**Not yet, either way:** each game is still its own world with the others
+moving through it. Bringing the worlds together is being built in steps:
+the host's story to those who join (there, with the app); then the clock
+and the weather; then one set of people and traffic (the host's, shown to
+everyone); then missions and cutscenes for two, and shots and damage.
+Vehicles in play have not been seen yet either.
 
 How to host, join, test and tune: [tools/online/README.md](tools/online/README.md).
 The code: `crates/victory-online` (the session: what is sent, the server, the
