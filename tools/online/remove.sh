@@ -25,14 +25,6 @@ remove() {
 if [ ! -d "$dest" ]; then
   echo "6M: nothing at $dest"
 else
-  # The downloaded programs and their launcher, by name.
-  for file in 6M-test-player-linux 6M-server-linux 6M-test-player-linux.new 6M-server-linux.new xmem-online-test.txt; do
-    remove "$dest/bin/$file"
-  done
-  rmdir "$dest/bin" 2> /dev/null || true
-  remove "$dest/test-player.sh"
-  # The app, by name: its programs and the small files they keep beside them
-  # (the session asked for, the status, the log, the tuning, the last answers).
   # If another player's story is in place of this player's saves, the
   # uninstall does not touch that: the saves are put back first, by hand
   # (6M-saves back <saves folder>, or 6M.sh with no game running).
@@ -52,6 +44,14 @@ else
     echo "    and run this again. Nothing was removed."
     exit 1
   fi
+  # The downloaded programs and their launcher, by name.
+  for file in 6M-test-player-linux 6M-server-linux 6M-test-player-linux.new 6M-server-linux.new xmem-online-test.txt; do
+    remove "$dest/bin/$file"
+  done
+  rmdir "$dest/bin" 2> /dev/null || true
+  remove "$dest/test-player.sh"
+  # The app, by name: its programs and the small files they keep beside them
+  # (the session asked for, the status, the log, the tuning, the last answers).
   for file in 6M.exe sixm_hook.dll sixm_hook.loaded.dll 6M.sh 6M-saves 6m-session.txt 6m-status.txt 6m.log 6m-tune.txt 6m.txt; do
     remove "$dest/6M/$file"
   done
