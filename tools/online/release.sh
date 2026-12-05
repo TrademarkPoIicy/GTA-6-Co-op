@@ -43,14 +43,19 @@ mkdir -p "$app/6M"
 cp -f target/release-win/x86_64-pc-windows-msvc/release/sixm.exe "$app/6M/6M.exe"
 cp -f target/release-win/x86_64-pc-windows-msvc/release/sixm_hook.dll "$app/6M/sixm_hook.dll"
 rm -f "$out/6M-windows.zip" "$out/6M-linux.tar.gz"
-( cd "$app" && zip -q -r "$out/6M-windows.zip" 6M )
+# Archives keep who owned the files: not the builder's name or numbers.
+( cd "$app" && zip -q -X -r "$out/6M-windows.zip" 6M )
 cp -f tools/online/6M.sh "$app/6M/6M.sh"
-tar -czf "$out/6M-linux.tar.gz" -C "$app" 6M
-rm -rf "$app"
+tar --owner=0 --group=0 --numeric-owner -czf "$out/6M-linux.tar.gz" -C "$app" 6M
 ( cd "$out" && sha256sum 6M-windows.zip 6M-linux.tar.gz 6M-server-linux 6M-test-player-linux 6M-server-windows.exe 6M-test-player-windows.exe > SHA256SUMS.txt )
 # Nothing of this machine in them.
+# Looked for in the files themselves (the archives' contents too), as plain
+# text and as the wide text Windows programs keep, and in the archives'
+# lists of files.
 user=$(id -un)
-for file in "$out"/6M-*; do
-  if strings -a "$file" | grep -qiF -e "$user" -e "$tree"; then echo "WARNING: $file names this machine's user or folders"; fi
+for file in "$out"/6M-* "$app"/6M/*; do
+  if { strings -a "$file"; strings -a -el "$file"; } | grep -qiF -e "$user" -e "$tree"; then echo "WARNING: $file names this machine's user or folders"; fi
 done
+if { tar -tzvf "$out/6M-linux.tar.gz"; unzip -Z "$out/6M-windows.zip"; } | grep -qiF -e "$user"; then echo "WARNING: an archive's list of files names this machine's user"; fi
+rm -rf "$app"
 ls -la "$out"

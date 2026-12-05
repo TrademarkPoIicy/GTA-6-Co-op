@@ -13,22 +13,51 @@ Every player needs their own lawfully obtained copy, the same build.
 
 ## Install
 
-**Linux**, one line: the test player and the session server (they need no
-game):
+### The app
+
+For every PC running the game on a VIctory layer, not only the layer in
+this repository: start your game, load into the world, then open the app.
+It finds the running game, attaches to it, and asks whether to host or to
+join (the host's address, the port, a name, the session's password). Every
+player runs it, the host too; each game then shows the others, and what
+each player does goes both ways through the host.
+
+**New, and not yet tried in a real game** (see "Where it stands"). It
+changes the running game's code to attach, so save first: a crash is
+possible.
+
+**Linux**, one line: the app (in `~/6M/6M`, with a "The Beginning of 6M
+(app)" desktop icon), and with it the test player and the session server:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/get.sh | bash
 ```
 
-To play, give it your set-up VIctory xmem checkout (Linux, AMD card); it
-then builds the game program with it built in and makes a "The Beginning of 6M"
-desktop icon:
+**Windows**, one line (PowerShell): downloads the app into a `6M` folder
+and opens it.
+
+```powershell
+curl.exe -L -o 6M-windows.zip https://github.com/TrademarkPoIicy/The-Beginning-of-6M/releases/latest/download/6M-windows.zip; Expand-Archive -Force 6M-windows.zip .; .\6M\6M.exe
+```
+
+### Built into the layer
+
+The layer in this repository (Linux, AMD card) also has it built in, with
+Online rows in the game's F1 menu. Give the install line your set-up
+VIctory xmem checkout; it then also builds the game program and makes a
+"The Beginning of 6M" desktop icon:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/get.sh | XMEM_GAME=/path/to/xmem bash
 ```
 
-**Windows**, one line (PowerShell): downloads the test player and opens it.
+### The test player
+
+A second player steered with W A S D, needing no game: it asks for the
+host's address, port and password, and a character then moves in the
+host's game. It is how to check that a host can be reached before anything
+else. The Linux line above gets it; on **Windows**, one line (PowerShell)
+downloads and opens it:
 
 ```powershell
 curl.exe -L -o 6M-test-player.exe https://github.com/TrademarkPoIicy/The-Beginning-of-6M/releases/latest/download/6M-test-player-windows.exe; .\6M-test-player.exe
@@ -43,53 +72,45 @@ desktop icons, and nothing else (not the xmem checkout, the game or saves):
 curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/remove.sh | bash
 ```
 
-**Windows** (PowerShell), in the folder the install line was run in: the
-program and the small file where it keeps the last address and name.
+**Windows** (PowerShell), in the folder the install lines were run in, with
+the game closed: the app's folder and download, the test player, and the
+small file where it keeps the last address and name.
 
 ```powershell
-Remove-Item 6M-test-player.exe, xmem-online-test.txt -ErrorAction SilentlyContinue
+Remove-Item -Recurse 6M, 6M-windows.zip, 6M-test-player.exe, xmem-online-test.txt -ErrorAction SilentlyContinue
 ```
 
 Nothing else was put on a Windows PC: no service, no registry entries, no
-start-up item.
-
-### What the test player is
-
-The test player is a second player steered with W A S D: it asks for the
-host's address, port and password, and a character then moves in the host's
-game. It is how to check that a host can be reached before anything else.
-**Playing from Windows is not there yet:** the layer in this repository runs
-on Linux with an AMD card only, and this has not been built into the Windows
-builds of VIctory.
-
-## The app (in the making)
-
-The next step is a program of its own, for every PC build of the game and
-not only this layer: start your game on whatever VIctory layer runs it,
-then open the app; it finds the running game, attaches to it, and asks
-whether to host or to join. Every player runs it, the host too, and each
-game then shows the others.
-
-Its source is here (`apps/sixm`: the app and the part it puts into the
-game; `crates/victory-online-game`: the game side, shared with the layer's
-built-in version; `tools/online/6M.sh`: runs it inside the game's Wine on
-Linux). It has been tried as far as it can be without a game (it finds no
-game where there is none, and gets its part loaded into another program,
-which then declines). **It has not yet attached to a real game**, so it is
-not in the releases yet.
+start-up item. The app keeps what it needs in its own `6M` folder (its
+log, the last answers without the password), and what it put into the
+game is gone when the game closes.
 
 ## Where it stands
 
-Early. What has been seen working: hosting from the game's F1 menu, joining
-over a home network, over Tailscale and from the internet (the host's router
-is asked to open the port), the others' characters appearing and following
-on foot, the test player. Not yet: a second full game seen from both sides,
-vehicles in play, anything of shots, damage, traffic, weather or missions
-(each game stays its own world with the others moving through it).
+Early.
+
+**The layer's built-in version**, seen working: hosting from the game's F1
+menu, joining over a home network, over Tailscale and from the internet
+(the host's router is asked to open the port), the others' characters
+appearing and following on foot, the test player.
+
+**The app**, tried as far as it can be without attaching: it says so where
+no game runs; it gets its part loaded into another program, which then
+declines; and on Linux, run inside a real running game's Wine, it found
+the game by its code and stopped at its first question. **It has not yet
+attached to a real game, and nothing of it has been run on Windows.** Its
+source: `apps/sixm` (the app and the part it puts into the game),
+`crates/victory-online-game` (the game side, shared with the built-in
+version), `tools/online/6M.sh` (runs it inside the game's Wine on Linux).
+
+**Not yet, either way:** a second full game seen from both sides, vehicles
+in play, anything of shots, damage, traffic, weather or missions (each game
+stays its own world with the others moving through it; bringing the worlds
+together is a later piece of work).
 
 How to host, join, test and tune: [tools/online/README.md](tools/online/README.md).
 The code: `crates/victory-online` (the session: what is sent, the server, the
-client, the router) and `crates/victory-loader/src/online*` (the game side).
+client, the router) and `crates/victory-online-game` (the game side).
 
 GPL-3.0-or-later, as the layer it is built into. What follows is that
 layer's own README.

@@ -4,9 +4,10 @@
 #   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/remove.sh | bash
 #
 # takes away what the one-line install put there, and only that: in ~/6M (or
-# SIXM_HOME) the downloaded programs, the launcher, the built game side
-# (app/) and the fetched source (src/), and the desktop icons that point
-# into it. It says each thing it removes.
+# SIXM_HOME) the app (6M/) with the small files it keeps beside it, the
+# downloaded programs, the launcher, the built game side (app/) and the
+# fetched source (src/), and the desktop icons that point into it. It says
+# each thing it removes. Close the game first if the app is attached to it.
 #
 # Left alone: the VIctory xmem checkout, the game, saves, and the Online
 # lines the game's menu wrote into the checkout's run.conf (they do nothing
@@ -30,6 +31,13 @@ else
   done
   rmdir "$dest/bin" 2> /dev/null || true
   remove "$dest/test-player.sh"
+  # The app, by name: its programs and the small files they keep beside them
+  # (the session asked for, the status, the log, the tuning, the last answers).
+  for file in 6M.exe sixm_hook.dll sixm_hook.loaded.dll 6M.sh 6m-session.txt 6m-status.txt 6m.log 6m-tune.txt 6m.txt; do
+    remove "$dest/6M/$file"
+  done
+  rmdir "$dest/6M" 2> /dev/null || true
+  remove "$dest/6M-linux.tar.gz.new"
   # The built game side: only a folder this project's install made.
   if [ -f "$dest/app/BUILT-ON" ] && [ -f "$dest/app/start.sh" ]; then remove "$dest/app"; fi
   # The fetched source: only a clone of this project.
@@ -42,7 +50,7 @@ else
   fi
 fi
 # The desktop icons, if they point into that folder.
-for entry in "$HOME/Desktop/6M-test-player.desktop" "$HOME/Desktop/xmem-online.desktop"; do
+for entry in "$HOME/Desktop/6M-test-player.desktop" "$HOME/Desktop/6M-app.desktop" "$HOME/Desktop/xmem-online.desktop"; do
   if [ -f "$entry" ] && grep -q "^Exec=.*$dest/" "$entry"; then remove "$entry"; fi
 done
 if [ "$gone" = 1 ]; then echo "6M: uninstalled."; else echo "6M: nothing of it was installed here."; fi

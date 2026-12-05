@@ -179,6 +179,32 @@ your right and a second later, as a copy of your character.
    makes it walk a circle around where you stood instead.
 3. `Ctrl+C` ends it; the stand-in leaves a few seconds later.
 
+## The app
+
+A program of its own that does the same for a game that is already
+running, on whatever VIctory layer runs it, so that a player does not need
+this layer's build. **New: it has not yet attached to a real game, and
+nothing of it has been run on Windows.** It changes the running game's code
+to attach, so save first.
+
+1. Start your game and load into the world.
+2. Start the app: on Windows `6M.exe`, on Linux `6M.sh` (which runs
+   `6M.exe` inside the running game's own Wine). `sixm_hook.dll` must be
+   beside it: it is the part that goes into the game.
+3. It looks for the game among the running programs (by its code, not its
+   name; `--into <name or process number>` names it if it is not found),
+   puts its part in, and asks: host or join, the host's address, the port,
+   a name, the session's password. Then it shows where the session stands.
+   Enter leaves the session.
+
+Every player runs it, the host too. Do not use it on a game started with
+the built-in version: one of the two is enough, and the second is refused.
+
+Beside the app, in its own folder: `6m.log` (what the part in the game
+found and did), `6m-status.txt` and `6m-session.txt` (how the app and the
+part in the game talk), `6m.txt` (the last answers, without the password),
+and `6m-tune.txt` if you make one (see "Tuning how the stand-ins move").
+
 ## Other systems
 
 The session does not care what system a player is on: the Windows and Linux
@@ -188,10 +214,12 @@ builds of the server and the test player in this folder talk to each other
 The game itself is another matter. What runs the game is the layer, and each
 kind of PC has its own build of it: this one (xmem) is for Linux with an AMD
 card; Windows and NVIDIA cards use other VIctory builds. For a player on one
-of those to join, the online part has to be built into that build of the
-layer too. Its game-side code is the same for all of them (it depends on the
-game build, 1.0.2.1, not on the system); the menu hookup differs per build.
-Until that is done for a build, only players on xmem can be seen in the game.
+of those to join, the online part has to be in their game too: built into
+that build of the layer, or put into the running game by the app (above),
+which is what the app is for. Its game-side code is the same for all of
+them (it depends on the game build, 1.0.2.1, not on the system). Until the
+app has been seen working there, only players on xmem can be seen in the
+game.
 
 Whatever the system, every player needs their own copy of the game, the
 same build.

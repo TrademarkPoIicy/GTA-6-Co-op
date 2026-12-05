@@ -3,15 +3,22 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/get.sh | bash
 #
-# gets the two small programs that need no game, into ~/6M: the test player
-# (a second player steered with W A S D, for checking that a host can be
-# reached) and the session server, with a "The Beginning of 6M: test player" desktop icon.
+# gets, into ~/6M:
 #
-# To play you need Linux with an AMD card, a working VIctory xmem checkout
-# (https://github.com/lobomfz/VIctory-xmem) and your own copy of the game.
-# Give the checkout's path and it also gets the source, builds the game
-# program with it built in against that checkout, and makes a "The Beginning of
-# 6M" icon:
+# - the app (~/6M/6M, with a "The Beginning of 6M (app)" desktop icon): start
+#   your game first, on whatever VIctory layer runs it, load into the world,
+#   then the app; it finds the running game, attaches to it, and asks whether
+#   to host or to join. New: it has not yet attached to a real game. It
+#   changes the running game's code, so save first;
+# - the two small programs that need no game: the test player (a second
+#   player steered with W A S D, for checking that a host can be reached, with
+#   a "The Beginning of 6M: test player" desktop icon) and the session server.
+#
+# The layer in this repository (Linux, AMD card) also has it built in: give
+# the path of a working VIctory xmem checkout
+# (https://github.com/lobomfz/VIctory-xmem) and it also gets the source,
+# builds the game program with it built in against that checkout, and makes a
+# "The Beginning of 6M" icon:
 #
 #   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/get.sh | XMEM_GAME=/path/to/xmem bash
 #
@@ -35,6 +42,15 @@ for file in 6M-test-player-linux 6M-server-linux; do
   chmod +x "$dest/bin/$file.new"
   mv -f "$dest/bin/$file.new" "$dest/bin/$file"
 done
+# The app: the program, the part it puts into the running game, and the
+# script that runs them inside the game's own Wine. Only those three files
+# are taken out of the download.
+echo "6M: getting the app into $dest/6M"
+need tar
+curl -fL --progress-bar -o "$dest/6M-linux.tar.gz.new" "https://github.com/$repo/releases/latest/download/6M-linux.tar.gz"
+tar -xzf "$dest/6M-linux.tar.gz.new" -C "$dest" --no-same-owner 6M/6M.exe 6M/sixm_hook.dll 6M/6M.sh
+rm -f "$dest/6M-linux.tar.gz.new"
+chmod +x "$dest/6M/6M.sh"
 # Opened by a click, the test player asks for the host's address, port and
 # password, then takes the keys.
 cat > "$dest/test-player.sh" <<LAUNCH
@@ -57,6 +73,18 @@ if [ "${SIXM_DESKTOP:-1}" != 0 ] && [ -d "$HOME/Desktop" ]; then
     echo "Name=The Beginning of 6M: test player"
     echo "Comment=A second player in a host's game, steered from this keyboard with W A S D. Asks for the host's address and password."
     echo "Exec=${run:+$run }\"$dest/test-player.sh\""
+    echo "Terminal=$([ -n "$run" ] && echo false || echo true)"
+    echo "Categories=Game;"
+  } > "$entry"
+  chmod +x "$entry"
+  command -v gio > /dev/null && gio set -t string "$entry" metadata::trusted true 2> /dev/null || true
+  entry=$HOME/Desktop/6M-app.desktop
+  {
+    echo "[Desktop Entry]"
+    echo "Type=Application"
+    echo "Name=The Beginning of 6M (app)"
+    echo "Comment=Start your game first, on any VIctory layer, then this: it attaches to the running game and hosts or joins a session."
+    echo "Exec=${run:+$run }\"$dest/6M/6M.sh\""
     echo "Terminal=$([ -n "$run" ] && echo false || echo true)"
     echo "Categories=Game;"
   } > "$entry"
@@ -86,6 +114,10 @@ else
   echo "6M: the test player and the session server are in $dest/bin."
   echo "    Test player: the \"The Beginning of 6M: test player\" desktop icon, or $dest/test-player.sh"
   echo "    Session server: $dest/bin/6M-server-linux --help"
-  echo "    To play (Linux, AMD card, a VIctory xmem checkout and your own copy of the game):"
+  echo "    Built into the layer instead (Linux, AMD card, a VIctory xmem checkout):"
   echo "    run this again with XMEM_GAME=/path/to/your/xmem/checkout in front of bash."
 fi
+echo
+echo "6M: the app is in $dest/6M. Start your game, load into the world, then the"
+echo "    \"The Beginning of 6M (app)\" desktop icon, or $dest/6M/6M.sh"
+echo "    New: it has not yet attached to a real game. Save first."
