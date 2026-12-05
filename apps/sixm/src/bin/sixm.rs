@@ -216,7 +216,11 @@ mod app {
         }
         let _ = std::io::stdout().flush();
         let mut line = String::new();
-        let _ = std::io::stdin().read_line(&mut line);
+        // Nobody there to answer (the input is closed): nothing is done.
+        if std::io::stdin().read_line(&mut line).unwrap_or(0) == 0 {
+            println!();
+            std::process::exit(4);
+        }
         let line = line.trim();
         if line.is_empty() { last.to_owned() } else { line.to_owned() }
     }

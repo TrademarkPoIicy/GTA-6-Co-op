@@ -32,9 +32,11 @@ if [ -z "$pid" ] || [ ! -r "/proc/$pid/environ" ]; then
   echo "Start your game, load into the world, then start this again."
   finish 2
 fi
-# Its own Wine: the same server, prefix and settings.
+# Its own Wine: the same server, prefix and settings. Not what Wine keeps
+# for one process alone (its server socket, its loader's bookkeeping).
 while IFS= read -r -d '' kv; do
   case "$kv" in
+    WINESERVERSOCKET=*|WINELOADERNOEXEC=*|WINEPRELOADRESERVE=*|WINELOADER=*) ;;
     WINE*=*|LD_LIBRARY_PATH=*|PROTON*=*|STEAM_COMPAT*=*|DISPLAY=*|WAYLAND_DISPLAY=*|XAUTHORITY=*) export "$kv";;
   esac
 done < "/proc/$pid/environ"
