@@ -37,10 +37,13 @@ else
   # uninstall does not touch that: the saves are put back first, by hand
   # (6M-saves back <saves folder>, or 6M.sh with no game running).
   placed=
-  saves=$(sed -n 's/^saves=//p' "$dest/6M/6m.txt" 2> /dev/null | tail -n 1 | tr -d '\r')
+  saves=
+  if [ -f "$dest/6M/6m.txt" ]; then
+    saves=$(sed -n 's/^saves=//p' "$dest/6M/6m.txt" | tail -n 1 | tr -d '\r')
+  fi
   case "$saves" in [A-Za-z]:\\*) saves=${saves#??}; saves=${saves//\\//};; esac
   if [ -n "$saves" ] && [ -d "$saves" ] && [ -x "$dest/6M/6M-saves" ]; then
-    placed=$("$dest/6M/6M-saves" status "$saves" 2> /dev/null | sed -n "s/^in place: \\(.*'s story\\) .*/\\1/p")
+    placed=$("$dest/6M/6M-saves" status "$saves" 2> /dev/null | sed -n "s/^in place: \\(.*'s story\\) .*/\\1/p" || true)
   fi
   if [ -n "$placed" ]; then
     echo "6M: $placed is in place of your own saves (yours are set aside, safe, in the folder 6m beside"

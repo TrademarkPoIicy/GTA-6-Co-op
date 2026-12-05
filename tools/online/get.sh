@@ -8,8 +8,8 @@
 # - the app (~/6M/6M, with a "The Beginning of 6M (app)" desktop icon): start
 #   your game first, on whatever VIctory layer runs it, load into the world,
 #   then the app; it finds the running game, attaches to it, and asks whether
-#   to host or to join. New: it has not yet attached to a real game. It
-#   changes the running game's code, so save first;
+#   to host or to join. It changes the running game's code to attach, so
+#   save first;
 # - the two small programs that need no game: the test player (a second
 #   player steered with W A S D, for checking that a host can be reached, with
 #   a "The Beginning of 6M: test player" desktop icon) and the session server.
@@ -120,4 +120,4 @@ fi
 echo
 echo "6M: the app is in $dest/6M. Start your game, load into the world, then the"
 echo "    \"The Beginning of 6M (app)\" desktop icon, or $dest/6M/6M.sh"
-echo "    New: it has not yet attached to a real game. Save first."
+echo "    It changes the running game's code to attach: save first."
