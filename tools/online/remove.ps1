@@ -1,6 +1,6 @@
 # SixM: the one-line uninstall for Windows (PowerShell).
 #
-#   irm https://raw.githubusercontent.com/TrademarkPoIicy/SixM/main/tools/online/remove.ps1 | iex
+#   irm https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/online/remove.ps1 | iex
 #
 # takes away what the one-line install put there, and only that: the folder
 # %LOCALAPPDATA%\SixM and the icon on the desktop; the same for an install

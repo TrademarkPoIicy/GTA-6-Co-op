@@ -1,6 +1,6 @@
-# SixM
+# GTA 6 Co-op
 
-Story mode shared between friends. Each player runs
+The app is called SixM. Story mode shared between friends. Each player runs
 their own game on their own PC, and the layer shows the others in it,
 walking and driving. The game itself is given no network (the layer keeps it
 offline, as it always has); what travels between players is the layer's own,
@@ -12,8 +12,9 @@ card) with SixM built in. It contains source code only: nothing of the game.
 Every player needs their own lawfully obtained copy, the same build.
 
 (Until version 0.10.0 the project was called "The Beginning of 6M" and its
-app 6M. The install lines below replace an install of that name; the lines
-of that time lead here too.)
+app 6M; this page was then called SixM for a short while. The install lines
+below replace an install of the old name; the lines of those times lead
+here too.)
 
 ## Install
 
@@ -33,7 +34,8 @@ how many players are in the session ("SixM · 2"); for a few seconds, who
 joined or left ("+Ann", "−Bo"). It is made to look like the game's clock, a
 little smaller, and comes and goes with it: the game shows its clock for
 some seconds when you bring its HUD up (the pad's down), and the tag is
-there just then. It takes no clicks and no keys. (It lies over the game's window: a game in
+there just then (in the source since 0.10.1; in the release 0.10.0 the tag
+stays on the screen). It takes no clicks and no keys. (It lies over the game's window: a game in
 exclusive full screen on Windows hides it.)
 
 **The host's story.** A host can share their story with those who join:
@@ -78,14 +80,14 @@ game's code to attach, so save first: a crash is possible.
 applications menu and on the desktop:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/SixM/main/tools/online/get.sh | bash
+curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/online/get.sh | bash
 ```
 
 **Windows**, one line (PowerShell): the app (in `%LOCALAPPDATA%\SixM`), with
 a "SixM" icon on the desktop:
 
 ```powershell
-irm https://raw.githubusercontent.com/TrademarkPoIicy/SixM/main/tools/online/get.ps1 | iex
+irm https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/online/get.ps1 | iex
 ```
 
 ### Built into the layer
@@ -96,7 +98,7 @@ VIctory xmem checkout; it then also builds the game program and makes a
 "SixM (xmem build)" desktop icon:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/SixM/main/tools/online/get.sh | XMEM_GAME=/path/to/xmem bash
+curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/online/get.sh | XMEM_GAME=/path/to/xmem bash
 ```
 
 ### Uninstall
@@ -106,7 +108,7 @@ icons (and an install from before the new name, in `~/6M`), and nothing
 else (not the xmem checkout, the game or saves):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/SixM/main/tools/online/remove.sh | bash
+curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/online/remove.sh | bash
 ```
 
 **Windows**, one line (PowerShell): removes `%LOCALAPPDATA%\SixM` and the
@@ -114,7 +116,7 @@ icon on the desktop (and an install from before the new name, in
 `%LOCALAPPDATA%\6M`).
 
 ```powershell
-irm https://raw.githubusercontent.com/TrademarkPoIicy/SixM/main/tools/online/remove.ps1 | iex
+irm https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/online/remove.ps1 | iex
 ```
 
 Either way, if another player's story is in place of your saves, your own

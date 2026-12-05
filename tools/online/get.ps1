@@ -1,6 +1,6 @@
 # SixM: the one-line install for Windows (PowerShell).
 #
-#   irm https://raw.githubusercontent.com/TrademarkPoIicy/SixM/main/tools/online/get.ps1 | iex
+#   irm https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/online/get.ps1 | iex
 #
 # puts the app (SixM.exe, the part it puts into the running game, and the
 # small program that moves saves) into %LOCALAPPDATA%\SixM, and makes an icon
@@ -14,7 +14,7 @@
 # answers it kept carry over.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$repo = 'TrademarkPoIicy/SixM'
+$repo = 'TrademarkPoIicy/GTA-6-Co-op'
 $latest = "https://github.com/$repo/releases/latest/download"
 $dest = Join-Path $env:LOCALAPPDATA 'SixM'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12

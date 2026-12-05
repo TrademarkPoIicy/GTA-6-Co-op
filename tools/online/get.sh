@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SixM: the one-line install for Linux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/SixM/main/tools/online/get.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/online/get.sh | bash
 #
 # gets the app into ~/SixM/SixM, with a "SixM" icon in the applications menu
 # and on the desktop: start your game first, on whatever VIctory layer runs
@@ -15,7 +15,7 @@
 # builds the game program with it built in against that checkout, and makes a
 # "SixM (xmem build)" icon:
 #
-#   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/SixM/main/tools/online/get.sh | XMEM_GAME=/path/to/xmem bash
+#   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/online/get.sh | XMEM_GAME=/path/to/xmem bash
 #
 # To take it away again: the same line with remove.sh in place of get.sh.
 #
@@ -27,7 +27,7 @@
 # install of that name (in ~/6M) is replaced by this one, and the answers it
 # kept carry over.
 set -euo pipefail
-repo=${SIXM_REPO:-TrademarkPoIicy/SixM}
+repo=${SIXM_REPO:-TrademarkPoIicy/GTA-6-Co-op}
 dest=${SIXM_HOME:-$HOME/SixM}
 need() { command -v "$1" > /dev/null || { echo "SixM: this needs $1 installed"; exit 1; }; }
 need curl

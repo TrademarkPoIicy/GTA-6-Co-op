@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SixM: the one-line uninstall for Linux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/SixM/main/tools/online/remove.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/GTA-6-Co-op/main/tools/online/remove.sh | bash
 #
 # takes away what the one-line install put there, and only that: in ~/SixM
 # (or SIXM_HOME) the app (SixM/) with the small files it keeps beside it,
@@ -72,7 +72,7 @@ take_away() {
   # The built game side: only a folder this project's install made.
   if [ -f "$home/app/BUILT-ON" ] && [ -f "$home/app/start.sh" ]; then remove "$home/app"; fi
   # The fetched source: only a clone of this project.
-  if [ -d "$home/src/.git" ] && git -C "$home/src" remote get-url origin 2> /dev/null | grep -qE "/(SixM|The-Beginning-of-6M)(\\.git)?/?$"; then
+  if [ -d "$home/src/.git" ] && git -C "$home/src" remote get-url origin 2> /dev/null | grep -qE "/(GTA-6-Co-op|SixM|The-Beginning-of-6M)(\\.git)?/?$"; then
     remove "$home/src"
   fi
   # The folder itself, if nothing else is in it.
