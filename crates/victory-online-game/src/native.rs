@@ -129,6 +129,7 @@ natives! {
     GetEntityHeading = 0x91d0_aaf8_3dcf_226a @ 0x3c0_9ed0;
     GetEntityRotation = 0x3cd3_4b70_1f63_5079 @ 0x3c0_a7b0;
     GetEntitySpeed = 0x5acc_207e_0494_5aef @ 0x3c0_a900;
+    GetEntitySpeedVector = 0x95be_623a_0d24_f67e @ 0x3c0_a880;
     GetEntityModel = 0x6def_2c9a_2589_560c @ 0x3c0_a460;
     GetEntityHealth = 0x158c_3f08_7dc9_7878 @ 0x3c0_9f50;
     IsEntityDead = 0x18af_b445_82a4_e077 @ 0x3c0_ddb0;

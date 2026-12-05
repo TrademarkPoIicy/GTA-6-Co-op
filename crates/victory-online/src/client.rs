@@ -18,8 +18,13 @@ pub const DELAY_MS: f64 = 100.0;
 const COAST_MS: f64 = 250.0;
 /// A player whose packets stopped for this long is not shown.
 const STALE_MS: f64 = 3000.0;
-/// How often the player's own state is sent.
+/// How often the player's own state is sent, if it carries no time of its
+/// own.
 const SEND_EVERY_MS: f64 = 50.0;
+/// A state that carries the time it was read at is sent when it is new, no
+/// more often than this; and told again this often while none is newer.
+const SEND_AT_MOST_EVERY_MS: f64 = 15.0;
+const SEND_AGAIN_MS: f64 = 200.0;
 const HELLO_EVERY_MS: f64 = 500.0;
 const PING_EVERY_MS: f64 = 1000.0;
 /// A server not heard from for this long is lost; the client asks in again.
@@ -107,6 +112,11 @@ impl Remote {
             // started again far back: the newest stays, or all starts over.
             Some(last) if state.time <= last.time => {
                 if last.time - state.time < 10_000 {
+                    // The same reading told again (their game is paused, or
+                    // loading): they are still there, where they were.
+                    if state.time == last.time {
+                        self.heard_ms = now_ms;
+                    }
                     return;
                 }
                 self.samples.clear();
@@ -241,6 +251,8 @@ pub struct Client {
     pub ping_ms: Option<u32>,
     hello_ms: f64,
     sent_ms: f64,
+    /// The time the state last sent was read at.
+    sent_time: u32,
     ping_sent_ms: f64,
     heard_ms: f64,
     /// Hits this player's game dealt, on their way out: (the player hit,
@@ -300,6 +312,7 @@ impl Client {
             ping_ms: None,
             hello_ms: f64::MIN,
             sent_ms: f64::MIN,
+            sent_time: 0,
             ping_sent_ms: f64::MIN,
             heard_ms: f64::MIN,
             hits_out: Vec::new(),
@@ -333,7 +346,7 @@ impl Client {
                     (
                         *number,
                         PlayerState {
-                            time: now_ms as u32,
+                            time: if state.time != 0 { state.time } else { now_ms as u32 },
                             ..*state
                         },
                     )
@@ -563,14 +576,27 @@ impl Client {
                     self.ping_ms = None;
                     return;
                 }
-                if let Some(state) = local
-                    && now_ms - self.sent_ms >= SEND_EVERY_MS
-                {
-                    self.sent_ms = now_ms;
-                    self.send(&Message::State(PlayerState {
-                        time: now_ms as u32,
-                        ..*state
-                    }));
+                if let Some(state) = local {
+                    // A reading that carries its own time (the moment the
+                    // game read it) is sent as soon as it is new, and told
+                    // again now and then while there is no newer one. One
+                    // without (a test player's) is stamped here, at the
+                    // steady pace of before.
+                    let stamped = state.time != 0;
+                    let since = now_ms - self.sent_ms;
+                    let due = if stamped {
+                        (state.time != self.sent_time && since >= SEND_AT_MOST_EVERY_MS) || since >= SEND_AGAIN_MS
+                    } else {
+                        since >= SEND_EVERY_MS
+                    };
+                    if due {
+                        self.sent_ms = now_ms;
+                        self.sent_time = state.time;
+                        self.send(&Message::State(PlayerState {
+                            time: if stamped { state.time } else { now_ms as u32 },
+                            ..*state
+                        }));
+                    }
                 }
                 if now_ms - self.ping_sent_ms >= PING_EVERY_MS {
                     self.ping_sent_ms = now_ms;

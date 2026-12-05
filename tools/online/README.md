@@ -393,6 +393,20 @@ layer; the game does not draw it. It never becomes the active window and
 the mouse passes through it. A game in exclusive full screen on Windows
 would hide it.
 
+## How the others are placed in time
+
+A player's game reads where its player is (and the vehicle they sit in)
+about 30 times a second, with the speed the game itself has for them, and
+each reading carries the moment it was read. The others show the player a
+tenth of a second in the past, between the two readings around that
+moment, by the readings' own times: so a reading sent a little late, or
+two sent close together, do not make the stand-in speed up and slow down.
+(Before 0.9.0 a reading was timed by when it was sent, up to a twentieth
+of a second off, and the speed was worked out from the way gone between
+two readings: that is what made another player's driving look uneven.) A
+reading told again with nothing newer (a paused game) keeps the player
+where they were.
+
 ## Tuning how the stand-ins move
 
 `local/online-tune.txt` in the xmem checkout, if it is there, changes how the

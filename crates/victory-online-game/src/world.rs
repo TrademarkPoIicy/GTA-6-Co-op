@@ -42,7 +42,7 @@ use super::native::{Args, Entity, Native, call, entity_of, float_of, vector_of};
 use super::script_id;
 
 /// How often the player's own state is read.
-const SAMPLE_EVERY_MS: f64 = 50.0;
+const SAMPLE_EVERY_MS: f64 = 33.0;
 /// How long a model may take to load, and a vehicle to appear.
 const MODEL_WAIT_MS: f64 = 15_000.0;
 const CAR_WAIT_MS: f64 = 8_000.0;
@@ -970,6 +970,14 @@ fn retune(world: &mut World, now: f64) {
     }
 }
 
+/// An entity's speed as the title itself has it (in the world's axes),
+/// if it tells.
+unsafe fn velocity_of(entity: Entity) -> Option<Vec3> {
+    // SAFETY: as this function's caller's.
+    let r = unsafe { call(Native::GetEntitySpeedVector, Args::new().entity(entity).flag(false)) }?;
+    Some(vector_of(r)).filter(|v| v.iter().all(|c| c.is_finite() && c.abs() < 500.0))
+}
+
 /// The speed between two readings of a place; none across a jump.
 fn speed(was: &mut Option<(f64, Vec3)>, now: f64, at: Vec3) -> Vec3 {
     let out = match *was {
@@ -999,9 +1007,15 @@ unsafe fn sample(
     // SAFETY (whole body): on the script thread, with a person's id.
     unsafe {
         let position = coords(me)?;
+        // The speed the title has for them; failing that, the way gone
+        // since the last reading.
+        let gone = speed(was, now, position);
         let mut state = PlayerState {
+            // When this was read: those who are shown it place it in time
+            // by this, not by when it happened to be sent.
+            time: (now as u32).max(1),
             position,
-            velocity: speed(was, now, position),
+            velocity: velocity_of(me).unwrap_or(gone),
             heading: heading(me)?,
             health: call(Native::GetEntityHealth, Args::new().entity(me))
                 .map_or(0, |r| (r[0] as i32).clamp(0, i32::from(u16::MAX)) as u16),
@@ -1058,7 +1072,10 @@ unsafe fn sample(
                     model: model(vehicle),
                     position: at,
                     rotation,
-                    velocity: speed(car_was, now, at),
+                    velocity: {
+                        let gone = speed(car_was, now, at);
+                        velocity_of(vehicle).unwrap_or(gone)
+                    },
                     seat: if drives { -1 } else { 0 },
                 };
             }

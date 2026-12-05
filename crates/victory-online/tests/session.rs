@@ -382,3 +382,50 @@ fn the_hosts_people_reach_the_others() {
     }
     assert!(guest.crowd_views(now).is_empty());
 }
+
+/// A state that carries the time it was read at reaches the others with
+/// that time, once: told again while there is no newer reading, it keeps
+/// the player there without counting as a new place in time.
+#[test]
+fn a_reading_keeps_its_own_time_and_is_one_reading_however_often_told() {
+    let (mut server, addr) = server("pw", 16);
+    let mut a = Client::connect(&addr, "A", "pw").expect("a");
+    let mut b = Client::connect(&addr, "B", "pw").expect("b");
+    let mut now = 1000.0;
+    assert!(run(&mut server, &mut [&mut a, &mut b], &mut now, |c| c.iter().all(|c| c.phase == Phase::Joined)));
+    // A's game read this at 5000 of A's clock; it is told for a second
+    // (the game is paused: no newer reading).
+    let read = PlayerState {
+        time: 5000,
+        position: [10.0, 20.0, 5.0],
+        health: 200,
+        model: 0x6b13_b6b4_3f95_9856,
+        ..PlayerState::default()
+    };
+    for _ in 0..200 {
+        a.turn(now, Some(&read));
+        b.turn(now, None);
+        for _ in 0..4 {
+            server.turn(Duration::from_millis(1)).expect("server turn");
+        }
+        now += 5.0;
+    }
+    let seen = b.views(now);
+    assert_eq!(seen.len(), 1, "A is there, though nothing new was read for a second");
+    assert_eq!(seen[0].state.position, [10.0, 20.0, 5.0]);
+    assert_eq!(seen[0].state.time, 5000, "with the time it was read at");
+    // A newer reading, 33 ms on and half a metre on: B has them between
+    // the two, by the readings' own times.
+    let next = PlayerState { time: 5033, position: [10.5, 20.0, 5.0], ..read };
+    for _ in 0..40 {
+        a.turn(now, Some(&next));
+        b.turn(now, None);
+        for _ in 0..4 {
+            server.turn(Duration::from_millis(1)).expect("server turn");
+        }
+        now += 5.0;
+    }
+    let seen = b.views(now);
+    assert_eq!(seen[0].state.position, [10.5, 20.0, 5.0]);
+    assert_eq!(seen[0].state.time, 5033);
+}
