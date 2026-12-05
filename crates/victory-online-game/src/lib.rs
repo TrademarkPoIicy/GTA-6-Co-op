@@ -52,6 +52,18 @@ const RIDES: [(Native, &[u8]); 2] = [
     // push rsi ; push rdi ; sub rsp, 38h
     (Native::DoesEntityExist, &[0x56, 0x57, 0x48, 0x83, 0xec, 0x38]),
 ];
+/// How many of a ridden command's first bytes are written (the jump and what
+/// follows it up to a whole machine word).
+const FIRST: usize = 8;
+const _: () = {
+    let mut i = 0;
+    while i < RIDES.len() {
+        assert!(RIDES[i].1.len() >= 5 && RIDES[i].1.len() <= FIRST);
+        // One cache line holds the eight bytes at the command's place.
+        assert!(native::NATIVES[RIDES[i].0 as usize].2 % 64 <= 64 - FIRST);
+        i += 1;
+    }
+};
 /// The work runs at most this often.
 const PACE_US: u64 = 10_000;
 /// The id of an entity, and how that function begins.
@@ -278,18 +290,25 @@ unsafe fn divert(index: usize, handler: *mut u8, head_len: usize, page: *mut u8)
     // SAFETY: the handler's own first bytes, made writable for the change.
     unsafe {
         let mut old = 0;
-        if VirtualProtect(handler as _, head_len, PAGE_EXECUTE_READWRITE, &mut old) == 0 {
+        if VirtualProtect(handler as _, FIRST, PAGE_EXECUTE_READWRITE, &mut old) == 0 {
             return false;
         }
         let stub = page.add(index * 64) as isize;
         let rel = (stub - (handler as isize + 5)) as i32;
-        *handler = 0xe9;
-        std::ptr::write_unaligned(handler.add(1) as *mut i32, rel);
-        for k in 5..head_len {
-            *handler.add(k) = 0x90;
-        }
-        VirtualProtect(handler as _, head_len, old, &mut old);
-        FlushInstructionCache(GetCurrentProcess(), handler as _, head_len);
+        // The new first bytes: the jump, `nop`s over what is left of the
+        // instructions it takes the place of, then the bytes after them as
+        // they are. Written in one store: where the eight bytes lie in one
+        // cache line, as both commands' do in the title, a thread arriving
+        // just then (one started after the others were stopped) finds the
+        // old start or the new one, never half of each.
+        let mut first = [0u8; FIRST];
+        std::ptr::copy_nonoverlapping(handler, first.as_mut_ptr(), FIRST);
+        first[0] = 0xe9;
+        first[1..5].copy_from_slice(&rel.to_le_bytes());
+        first[5..head_len].fill(0x90);
+        std::ptr::write_unaligned(handler as *mut u64, u64::from_le_bytes(first));
+        VirtualProtect(handler as _, FIRST, old, &mut old);
+        FlushInstructionCache(GetCurrentProcess(), handler as _, FIRST);
     }
     true
 }

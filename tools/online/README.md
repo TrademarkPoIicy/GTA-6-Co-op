@@ -200,6 +200,11 @@ to attach, so save first.
 Every player runs it, the host too. Do not use it on a game started with
 the built-in version: one of the two is enough, and the second is refused.
 
+Without a game, `tools/online/dev/standin.sh` tries the app from end to
+end on a stand-in for a running one, in a Wine prefix of its own: finding
+it, attaching while its threads run through the commands that change,
+hosting with a test player joining, and joining a server.
+
 Beside the app, in its own folder: `6m.log` (what the part in the game
 found and did), `6m-status.txt` and `6m-session.txt` (how the app and the
 part in the game talk), `6m.txt` (the last answers, without the password),

@@ -240,6 +240,24 @@ mod app {
             .trim()
     }
 
+    /// `line` without the time an answer takes (", 6 ms").
+    fn steady(line: &str) -> String {
+        let mut out = String::new();
+        let mut rest = line;
+        while let Some(at) = rest.find(", ") {
+            let after = &rest[at + 2..];
+            let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+            if digits > 0 && after[digits..].starts_with(" ms") {
+                out.push_str(&rest[..at]);
+                rest = &after[digits + 3..];
+            } else {
+                out.push_str(&rest[..at + 2]);
+                rest = after;
+            }
+        }
+        out + rest
+    }
+
     /// Writes `text` to `file` by way of a file beside it.
     fn write_whole(file: &Path, text: &str) {
         let aside = file.with_extension("new");
@@ -411,7 +429,9 @@ mod app {
                         addresses => format!("\n  {addresses}"),
                     }
                 );
-                if line != said {
+                // Said again when something of it changes other than the
+                // time an answer takes, which changes all the while.
+                if steady(&line) != steady(&said) {
                     if said.is_empty() || said == "-" {
                         println!(
                             "attached: {} commands found; it can make people: {}, vehicles: {}{}",

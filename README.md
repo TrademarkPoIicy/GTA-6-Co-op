@@ -94,12 +94,15 @@ menu, joining over a home network, over Tailscale and from the internet
 (the host's router is asked to open the port), the others' characters
 appearing and following on foot, the test player.
 
-**The app**, tried as far as it can be without attaching: it says so where
-no game runs; it gets its part loaded into another program, which then
-declines; and on Linux, run inside a real running game's Wine, it found
-the game by its code and stopped at its first question. **It has not yet
-attached to a real game, and nothing of it has been run on Windows.** Its
-source: `apps/sixm` (the app and the part it puts into the game),
+**The app**, tried from end to end on a stand-in for a running game (a
+program whose threads call the two commands the app rides on without
+pause, at the title's own places): the app found it by its code, put its
+part in while those threads ran (over a billion calls, none answered
+wrong), hosted a session a test player joined, then joined a session on a
+server with a test player in it (`tools/online/dev/standin.sh`). On Linux,
+run inside a real running game's Wine, it found the game by its code and
+stopped at its first question. **It has not yet attached to a real game,
+and nothing of it has been run on Windows.** Its source: `apps/sixm` (the app and the part it puts into the game),
 `crates/victory-online-game` (the game side, shared with the built-in
 version), `tools/online/6M.sh` (runs it inside the game's Wine on Linux).
 

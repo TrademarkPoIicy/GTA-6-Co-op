@@ -28,8 +28,10 @@ CARGO_PROFILE_RELEASE_STRIP=true CARGO_ENCODED_RUSTFLAGS="$remap" CARGO_TARGET_D
 export CC_x86_64_pc_windows_msvc=clang-cl CXX_x86_64_pc_windows_msvc=clang-cl AR_x86_64_pc_windows_msvc=llvm-lib
 export CFLAGS_x86_64_pc_windows_msvc="--target=x86_64-pc-windows-msvc -Wno-unused-command-line-argument -fuse-ld=lld-link -winsysroot $link"
 export CXXFLAGS_x86_64_pc_windows_msvc="$CFLAGS_x86_64_pc_windows_msvc"
+# The C runtime is built into the Windows files (crt-static): a PC without
+# Microsoft's Visual C++ runtime installed runs them all the same.
 CARGO_BUILD_TARGET=x86_64-pc-windows-msvc CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link \
-  CARGO_ENCODED_RUSTFLAGS="-Clink-arg=/winsysroot:$link${sep}$remap" CARGO_TARGET_DIR="$tree/target/release-win" \
+  CARGO_ENCODED_RUSTFLAGS="-Clink-arg=/winsysroot:$link${sep}-Ctarget-feature=+crt-static${sep}$remap" CARGO_TARGET_DIR="$tree/target/release-win" \
   cargo build --release --locked -p victory-online -p sixm --bins --examples --lib
 cp -f target/release-host/release/xmem-online-server "$out/6M-server-linux"
 cp -f target/release-host/release/examples/shadow "$out/6M-test-player-linux"
