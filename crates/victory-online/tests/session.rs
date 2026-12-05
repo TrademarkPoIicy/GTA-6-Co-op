@@ -337,3 +337,48 @@ fn a_hit_reaches_the_player_hit_once() {
     run(&mut server, &mut [&mut a, &mut b, &mut c], &mut now, |_| false);
     assert!(a.take_damage().is_empty() && b.take_damage().is_empty() && c.take_damage().is_empty());
 }
+
+/// The people of the host's world reach the others, each under their
+/// number, and are shown where they were told to be; one not told of any
+/// more goes.
+#[test]
+fn the_hosts_people_reach_the_others() {
+    let (mut server, addr) = server("pw", 16);
+    let mut host = Client::connect(&addr, "Host", "pw").expect("host");
+    let mut guest = Client::connect(&addr, "Guest", "pw").expect("guest");
+    let mut now = 1000.0;
+    assert!(run(&mut server, &mut [&mut host, &mut guest], &mut now, |c| c
+        .iter()
+        .all(|c| c.phase == Phase::Joined)));
+    let person = |x: f32| PlayerState {
+        position: [x, 20.0, 5.0],
+        gait: Gait::Walk,
+        health: 200,
+        model: 0x6b13_b6b4_3f95_9856,
+        ..PlayerState::default()
+    };
+    // Twenty-three people, told a few times as a game does: more than one
+    // message takes.
+    let people: Vec<(u16, PlayerState)> = (0..23u16).map(|n| (n + 100, person(f32::from(n)))).collect();
+    let mut seen = Vec::new();
+    for _ in 0..30 {
+        host.tell_crowd(&people, now);
+        run(&mut server, &mut [&mut host, &mut guest], &mut now, |_| true);
+        now += 60.0;
+        seen = guest.crowd_views(now);
+        if seen.len() == people.len() {
+            break;
+        }
+    }
+    seen.sort_by_key(|(number, _)| *number);
+    assert_eq!(seen.len(), 23, "every one of them");
+    assert_eq!(seen[0].0, 100);
+    assert_eq!(seen[22].1.position, [22.0, 20.0, 5.0]);
+    assert!(host.crowd_views(now).is_empty(), "not told back to the one who told them");
+    // No longer told of: they go.
+    for _ in 0..40 {
+        run(&mut server, &mut [&mut host, &mut guest], &mut now, |_| true);
+        now += 100.0;
+    }
+    assert!(guest.crowd_views(now).is_empty());
+}

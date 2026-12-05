@@ -24,6 +24,7 @@ without any of it.
    | Host address | on the joining PCs: the host's address |
    | Port | any free UDP port from 1024 to 65535, typed; the same number everywhere (47600 unless you change it) |
    | Open to the internet | the host: 1 to let friends outside the home network in (see below) |
+   | Host's people for everyone | not set (as it comes): each game has its own people; 1: the host's are shown to all (new, heavy; everyone must set it) |
    | Players on the map | 1 (as it comes): each of the others has a blip on your map; 0: none |
    | Fighting between players | 1 (as it comes): players can hurt and kill each other; 0: not in your game, and not you |
    | Start beside the host | 1 (as it comes): joining, you are put about 5 m beside the host once; 0: you stay where you are |
@@ -289,6 +290,29 @@ This is the first step of bringing the worlds together. It has been tried
 on stand-in games, not yet in a real one. After it, each game still runs
 its own world from that save on: what one player does in a mission does
 not yet happen in the other's.
+
+## The host's people for everyone
+
+The first part of one set of people and traffic for all. With it on (the
+app asks; the menu's "Host's people for everyone" row,
+`VICTORY_ONLINE_CROWD=1`), on the host's side and on the side of those
+who join:
+
+- the host's game tells the session the people near the host: up to 20,
+  the nearest within 70 m, five times a second, each as a player's state
+  is told (where they are, how they move, what they look like, the vehicle
+  they sit in);
+- a joined game turns its own people and traffic off (the six density
+  commands, asked at every step) and shows the host's instead, those
+  within 150 m of its own player, each as another player's stand-in is
+  shown.
+
+What it is not yet: the people shown cannot be hurt and do not react;
+parked and empty vehicles are not told; a joined player far from the host
+has an empty city around them; people a mission makes are told like any
+others, but nothing of what they are doing beyond walking, running and
+driving. Off until switched on, because it is new, heavy (some tens of
+stand-ins), and not yet tried in a real game.
 
 ## The others on the map
 

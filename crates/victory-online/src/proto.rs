@@ -240,6 +240,11 @@ pub enum Message {
     /// The host's world as it is now (its clock, its weather): from the
     /// host's game to the server, and from the server to everyone else.
     World(WorldState),
+    /// The people of the host's world near the host, each with a number
+    /// that stays theirs while they are there: from the host's game to the
+    /// server, and from the server to everyone else. No more than
+    /// [`CROWD_AT_ONCE`] in one message.
+    Crowd(Vec<(u16, PlayerState)>),
     /// A hit: damage one player's game saw done to another's stand-in.
     /// From the game that saw it, `other` is the player hit; passed on to
     /// that player, `other` is who dealt it. `seq` numbers the hits of the
@@ -271,6 +276,9 @@ const PONG: u8 = 9;
 const CHALLENGE: u8 = 10;
 const WORLD: u8 = 15;
 const HIT: u8 = 16;
+const CROWD: u8 = 17;
+/// How many of the host's people one message tells of.
+pub const CROWD_AT_ONCE: usize = 10;
 const STORY_ASK: u8 = 11;
 const STORY_IS: u8 = 12;
 const STORY_GET: u8 = 13;
@@ -479,6 +487,14 @@ impl Message {
                 w.f32(world.weather_mix);
                 WORLD
             }
+            Message::Crowd(people) => {
+                w.u8(people.len().min(CROWD_AT_ONCE) as u8);
+                for (number, state) in people.iter().take(CROWD_AT_ONCE) {
+                    w.u16(*number);
+                    w.state(state);
+                }
+                CROWD
+            }
             Message::Hit { other, seq, amount } => {
                 w.u8(*other);
                 w.u32(*seq);
@@ -586,6 +602,17 @@ impl Message {
                 }
                 Message::World(world)
             }
+            CROWD => {
+                let n = usize::from(r.u8()?);
+                if n > CROWD_AT_ONCE {
+                    return None;
+                }
+                let mut people = Vec::with_capacity(n);
+                for _ in 0..n {
+                    people.push((r.u16()?, r.state()?));
+                }
+                Message::Crowd(people)
+            }
             HIT => Message::Hit {
                 other: r.u8()?,
                 seq: r.u32()?,
@@ -637,6 +664,13 @@ mod tests {
         };
         round(Message::World(world));
         round(Message::Hit { other: 3, seq: 0xfff0_0001, amount: 34 });
+        // The host's people: as many as one message takes, each as a
+        // player's state is; with them all in vehicles it still fits.
+        let people: Vec<(u16, PlayerState)> = (0..CROWD_AT_ONCE as u16).map(|n| (n * 7, driving())).collect();
+        let (_, body) = Message::Crowd(people.clone()).encode();
+        assert!(body.len() + crate::seal::HEADER + crate::seal::TAG <= crate::seal::MAX_PACKET, "{}", body.len());
+        round(Message::Crowd(people));
+        round(Message::Crowd(Vec::new()));
         let (kind, mut body) = Message::World(world).encode();
         body[0] = 24;
         assert_eq!(Message::decode(kind, &body), None);

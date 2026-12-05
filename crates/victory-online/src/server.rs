@@ -244,6 +244,15 @@ impl Server {
                     self.send(addr, &Message::World(world));
                 }
             }
+            // The host's people: from the game on the server's own PC only,
+            // passed on to everyone else.
+            Message::Crowd(people) if Via::of(from.ip()) == Via::ThisPc => {
+                let to: Vec<SocketAddr> = self.clients.iter().filter(|c| c.id != id).map(|c| c.addr).collect();
+                let message = Message::Crowd(people);
+                for addr in to {
+                    self.send(addr, &message);
+                }
+            }
             Message::Hit { other, seq, amount } => {
                 if let Some(to) = self.clients.iter().find(|c| c.id == other && c.id != id).map(|c| c.addr) {
                     self.send(to, &Message::Hit { other: id, seq, amount });

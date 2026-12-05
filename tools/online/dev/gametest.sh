@@ -117,14 +117,15 @@ ours_before=$([ -e "$data/7952987A/6m" ] && echo yes || echo no)
 port=$((47700 + RANDOM % 200))
 said "1. the app hosts (port $port)"
 # The app's questions answered as a player would (host; not open to the
-# internet; test players let in; the story shared; the port; the password;
-# a name); its input stays open until this script has it leave.
+# internet; test players let in; the story shared; the people near the
+# player told; the port; the password; a name); its input stays open until
+# this script has it leave.
 mkfifo "$run/answers1"
 "$run/6M/6M.sh" < "$run/answers1" > "$run/app1.log" 2>&1 &
 app=$!
 pids+=($app)
 exec 7> "$run/answers1"
-printf 'h\nn\ny\ny\n%s\ngametest-pw\nHostess\n' "$port" >&7
+printf 'h\nn\ny\ny\ny\n%s\ngametest-pw\nHostess\n' "$port" >&7
 wait_for 40 "^attached: \|not attached\|could not" "$run/app1.log"
 check "the app found the game by its code" grep -q "found: " "$run/app1.log"
 check "its part went in and attached" grep -q "^attached: " "$run/app1.log"
@@ -157,6 +158,10 @@ grep "the host's world" "$run/player1.log" | tail -1 | tr -d '\r' | sed 's/^/   
 weather=$(grep "the host's world" "$run/player1.log" | tail -1 | tr -d '\r' | sed -n 's/.*weather \([0-9a-f]*\) to \([0-9a-f]*\) at \([0-9.]*\).*/\1,\2,\3/p')
 wait_for 30 "is here\|did not make\|no such character" "$run/6M/6m.log"
 check "the game made a stand-in for the test player" grep -q "is here" "$run/6M/6m.log"
+wait_for 12 "the host's people" "$run/player1.log"
+check "the people near the game's player reached the test player" grep -q "the host's people: [0-9]* near the host" "$run/player1.log"
+grep "the host's people" "$run/player1.log" | tail -1 | tr -d '\r' | sed 's/^/      /'
+check "the game is still running while it tells its people" test -n "$(game_pid)"
 sleep 2
 shot 4-hosting-with-stand-in
 check "the indicator is shown over the game" grep -q "the indicator is shown over the game" "$run/6M/6m.log"
@@ -186,9 +191,10 @@ mkfifo "$run/answers2"
 app=$!
 pids+=($app)
 exec 8> "$run/answers2"
-# Join; the address; not the host's story (there is none); the port; the
-# password; a name.
-printf 'j\n127.0.0.1\nn\n%s\ngametest-pw2\nGuest\n' $((port + 1)) >&8
+# Join; the address; not the host's story (there is none); the host's
+# people in place of the game's own (the server tells none: the game's own
+# are turned off all the same); the port; the password; a name.
+printf 'j\n127.0.0.1\nn\ny\n%s\ngametest-pw2\nGuest\n' $((port + 1)) >&8
 wait_for 30 "Walker" "$run/app2.log"
 check "the app saw its part is in already" grep -q "in this game already" "$run/app2.log"
 check "the server took the game in" grep -q "Guest joined" "$run/server2.log"
@@ -240,7 +246,7 @@ if [ "${STORY:-1}" != 0 ] && [ "${KEEP:-0}" != 1 ] && [ -n "$older" ] && [ -x "$
     app=$!
     pids+=($app)
     exec 7> "$run/answers3"
-    printf 'h\nn\ny\nn\n%s\ngametest-pw\nHostess\n' $((port + 2)) >&7
+    printf 'h\nn\ny\nn\nn\n%s\ngametest-pw\nHostess\n' $((port + 2)) >&7
     wait_for 40 "^attached: \|not attached\|could not" "$run/app3.log"
     check "the app says whose story is in place" grep -q "You are in Older's story" "$run/app3.log"
     "$player" "127.0.0.1:$((port + 2))" --key gametest-pw --name Tester > "$run/player3.log" 2>&1 &

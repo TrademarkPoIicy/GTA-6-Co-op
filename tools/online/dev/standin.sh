@@ -145,10 +145,10 @@ check "it runs, its commands as the title has them" grep -q "0 wrong, the comman
 
 echo "1. the app hosts"
 # The app's questions answered as a player would: host; not open to the
-# internet; test players let in; the story not shared (that is part 3); the
-# port; the password; a name.
+# internet; test players let in; the story not shared and the people not
+# shown (those are part 3); the port; the password; a name.
 mkfifo "$work/answers1" 2> /dev/null
-( printf 'h\nn\ny\nn\n%s\nstandin-pw\nHostess\n' "$port"; sleep 30; printf '\n' ) > "$work/answers1" &
+( printf 'h\nn\ny\nn\nn\n%s\nstandin-pw\nHostess\n' "$port"; sleep 30; printf '\n' ) > "$work/answers1" &
 pids+=($!)
 in_wine "$work/6M/6M.exe" < "$work/answers1" > "$work/app1.log" 2>&1 &
 app=$!
@@ -189,7 +189,7 @@ pids+=($!)
 "$player" "127.0.0.1:$((port + 1))" --key standin-pw2 --name Walker --at 0,0,0 --circle 3 > "$work/player2.log" 2>&1 &
 pids+=($!)
 mkfifo "$work/answers2" 2> /dev/null
-( printf 'j\n127.0.0.1\nn\n%s\nstandin-pw2\nGuest\n' $((port + 1)); sleep 20; printf '\n' ) > "$work/answers2" &
+( printf 'j\n127.0.0.1\nn\nn\n%s\nstandin-pw2\nGuest\n' $((port + 1)); sleep 20; printf '\n' ) > "$work/answers2" &
 pids+=($!)
 in_wine "$work/6M/6M.exe" < "$work/answers2" > "$work/app2.log" 2>&1 &
 app=$!
@@ -223,7 +223,7 @@ in_wine "$work/6M/6M.exe" --into "$first" < "$work/answers3" > "$work/app3.log" 
 host_app=$!
 pids+=($host_app)
 exec 5> "$work/answers3"
-printf 'h\nn\ny\ny\n%s\nstory-pw\nHostess\n' $((port + 2)) >&5
+printf 'h\nn\ny\ny\ny\n%s\nstory-pw\nHostess\n' $((port + 2)) >&5
 wait_for 30 "your story is shared" "$work/app3.log"
 check "the host's story is shared (packed from its saves)" grep -q "your story is shared with those who join" "$work/app3.log"
 # The guest: joins, asking to play in the host's story.
@@ -232,7 +232,7 @@ in_wine "$work/6M-guest/6M.exe" --into "$second" < "$work/answers4" > "$work/app
 guest_app=$!
 pids+=($guest_app)
 exec 6> "$work/answers4"
-printf 'j\n127.0.0.1\ny\n%s\nstory-pw\nGuest\n' $((port + 2)) >&6
+printf 'j\n127.0.0.1\ny\ny\n%s\nstory-pw\nGuest\n' $((port + 2)) >&6
 wait_for 40 "To play in Hostess's story" "$work/app4.log"
 check "the guest fetched it and is offered it" grep -q "To play in Hostess's story" "$work/app4.log"
 check "nothing of the guest's saves has changed yet" diff -r "$guest_saves" "$work/guest-own"
@@ -267,7 +267,7 @@ in_wine "$work/6M-guest/6M.exe" --into "$third" < "$work/answers5" > "$work/app5
 guest_app=$!
 pids+=($guest_app)
 exec 6> "$work/answers5"
-printf 'j\n127.0.0.1\ny\n%s\nstory-pw\nGuest\n' $((port + 2)) >&6
+printf 'j\n127.0.0.1\ny\ny\n%s\nstory-pw\nGuest\n' $((port + 2)) >&6
 wait_for 40 "in session" "$work/app5.log"
 check "the app says whose story the guest is in, and that nothing is to do" grep -q "You are in Hostess's story" "$work/app5.log"
 check "the guest is in the host's session again" grep -q "in session, [0-9]* players" "$work/app5.log"

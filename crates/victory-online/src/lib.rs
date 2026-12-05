@@ -61,6 +61,11 @@ pub struct Settings {
     /// on unless 0). Host: the game's clock and weather are told to the
     /// session. Join: this game is set to them.
     pub clock: bool,
+    /// One set of people for everyone, the host's (`VICTORY_ONLINE_CROWD=1`;
+    /// off unless 1: new and heavy). Host: the people near the host are
+    /// told to the session. Join: this game's own people and traffic are
+    /// turned off and the host's are shown.
+    pub crowd: bool,
     /// The other players on the game's map (`VICTORY_ONLINE_MAP`; on
     /// unless 0).
     pub map: bool,
@@ -112,6 +117,7 @@ impl Default for Settings {
             test: false,
             indicator: true,
             clock: true,
+            crowd: false,
             map: true,
             fight: true,
             beside: true,
@@ -146,6 +152,7 @@ impl Settings {
             test: text("VICTORY_ONLINE_TEST").as_deref() == Some("1"),
             indicator: text("VICTORY_ONLINE_INDICATOR").as_deref() != Some("0"),
             clock: text("VICTORY_ONLINE_CLOCK").as_deref() != Some("0"),
+            crowd: text("VICTORY_ONLINE_CROWD").as_deref() == Some("1"),
             map: text("VICTORY_ONLINE_MAP").as_deref() != Some("0"),
             fight: text("VICTORY_ONLINE_FIGHT").as_deref() != Some("0"),
             beside: text("VICTORY_ONLINE_BESIDE").as_deref() != Some("0"),
@@ -501,6 +508,8 @@ struct Shared {
     /// Host: this game's world, to be told to the session; `None` when
     /// there is nothing new to tell.
     world_out: Option<WorldState>,
+    /// Host: the people of this game's world, to be told likewise.
+    crowd_out: Option<Vec<(u16, PlayerState)>>,
     local: Option<PlayerState>,
     client: Option<client::Client>,
     status: Status,
@@ -584,6 +593,7 @@ fn begin(settings: &Settings) -> Result<(), String> {
     };
     let shared = Arc::new(Mutex::new(Shared {
         world_out: None,
+        crowd_out: None,
         local: None,
         status: Status {
             mode: settings.mode,
@@ -682,6 +692,9 @@ fn begin(settings: &Settings) -> Result<(), String> {
                         client.turn(clock_ms(), shared.local.as_ref());
                         if let Some(world) = shared.world_out.take() {
                             client.tell_world(&world);
+                        }
+                        if let Some(people) = shared.crowd_out.take() {
+                            client.tell_crowd(&people, clock_ms());
                         }
                         shared.status.phase = client.phase;
                         shared.status.me = client.id;
@@ -810,6 +823,47 @@ pub fn world_part() -> WorldPart {
         }
         _ => WorldPart::None,
     }
+}
+
+/// What the session asks of the game about the people of the world.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CrowdPart {
+    /// Nothing: no session, or the setting is off.
+    None,
+    /// Hosting: the people near the player are to be told ([`tell_crowd`]).
+    Tell,
+    /// Joined: this game's own people are to be turned off and the host's
+    /// shown ([`crowd_views`]).
+    Follow,
+}
+
+/// What the game is to do about the people of the world now.
+pub fn crowd_part() -> CrowdPart {
+    match lock(&LAST).as_ref().map(|s| (s.mode, s.crowd)) {
+        Some((Mode::Host, true)) => CrowdPart::Tell,
+        Some((Mode::Join, true)) => CrowdPart::Follow,
+        _ => CrowdPart::None,
+    }
+}
+
+/// Hosting: the people near the player as they are now, for the session
+/// to tell.
+pub fn tell_crowd(people: Vec<(u16, PlayerState)>) {
+    if let Some(session) = lock(&SESSION).as_ref() {
+        lock(&session.shared).crowd_out = Some(people);
+    }
+}
+
+/// Joined: the host's people as the game is to show them now.
+pub fn crowd_views() -> Vec<(u16, PlayerState)> {
+    let Some(shared) = lock(&SESSION).as_ref().map(|s| Arc::clone(&s.shared)) else {
+        return Vec::new();
+    };
+    let shared = lock(&shared);
+    shared
+        .client
+        .as_ref()
+        .map_or_else(Vec::new, |c| c.crowd_views(clock_ms()))
 }
 
 /// Whether the others are to be shown on the game's map.
@@ -973,6 +1027,7 @@ mod tests {
                 test: false,
                 indicator: true,
                 clock: true,
+                crowd: false,
                 map: true,
                 fight: true,
                 beside: true,

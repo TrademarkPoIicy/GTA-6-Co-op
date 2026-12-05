@@ -199,6 +199,11 @@ struct Fetching {
     heard_ms: f64,
 }
 
+/// No more of the host's people than this are kept; one not told of for
+/// this long has gone.
+const CROWD_MOST: usize = 64;
+const CROWD_GONE_MS: f64 = 1_500.0;
+
 /// A hit is sent this many times, this far apart: one that is lost on the
 /// way does not go unfelt.
 const HIT_SENDS: u8 = 5;
@@ -246,6 +251,9 @@ pub struct Client {
     /// damage not yet handed to the game: (who dealt it, how much).
     hits_seen: Vec<(u8, Window)>,
     damage: Vec<(u8, u16)>,
+    /// The host's people, as told: each by their number, kept as a
+    /// player's states are, to be shown a moment in the past, smoothly.
+    crowd: Vec<(u16, Remote)>,
     /// The host's world as last told, and when (this player's clock).
     pub world: Option<(WorldState, f64)>,
     /// The host's story: whether it is wanted, the one the player has
@@ -302,6 +310,7 @@ impl Client {
                 .map_or(1, |d| (d.as_millis() & 0xffff_ffff) as u32),
             hits_seen: Vec::new(),
             damage: Vec::new(),
+            crowd: Vec::new(),
             world: None,
             story_wanted: false,
             story_have: None,
@@ -309,6 +318,37 @@ impl Client {
             fetching: None,
             story_asked_ms: f64::MIN,
         })
+    }
+
+    /// Tells the session the people of this game's world (the host's
+    /// game does): as many messages as they take.
+    pub fn tell_crowd(&mut self, people: &[(u16, PlayerState)], now_ms: f64) {
+        if self.phase != Phase::Joined {
+            return;
+        }
+        for some in people.chunks(proto::CROWD_AT_ONCE) {
+            let some = some
+                .iter()
+                .map(|(number, state)| {
+                    (
+                        *number,
+                        PlayerState {
+                            time: now_ms as u32,
+                            ..*state
+                        },
+                    )
+                })
+                .collect();
+            self.send(&Message::Crowd(some));
+        }
+    }
+
+    /// The host's people as they are to be shown now: (number, state).
+    pub fn crowd_views(&self, now_ms: f64) -> Vec<(u16, PlayerState)> {
+        self.crowd
+            .iter()
+            .filter_map(|(number, remote)| Some((*number, remote.at(now_ms)?)))
+            .collect()
     }
 
     /// This player's game saw `amount` of damage done to the stand-in of
@@ -544,6 +584,8 @@ impl Client {
         if let Some(at) = quiet {
             self.remotes.remove(at);
         }
+        // One of the host's people not told of any more has gone from there.
+        self.crowd.retain(|(_, r)| now_ms - r.heard_ms <= CROWD_GONE_MS);
     }
 
     fn packet(&mut self, packet: &[u8], now_ms: f64) {
@@ -610,6 +652,21 @@ impl Client {
                 }
             }
             Message::World(world) if self.server_run.is_some() => self.world = Some((world, now_ms)),
+            Message::Crowd(people) if self.server_run.is_some() => {
+                for (number, state) in people {
+                    let at = match self.crowd.iter().position(|(n, _)| *n == number) {
+                        Some(at) => at,
+                        None => {
+                            if self.crowd.len() >= CROWD_MOST {
+                                continue;
+                            }
+                            self.crowd.push((number, Remote::new(0)));
+                            self.crowd.len() - 1
+                        }
+                    };
+                    self.crowd[at].1.push(state, now_ms);
+                }
+            }
             Message::Hit { other, seq, amount } if self.server_run.is_some() => {
                 let at = match self.hits_seen.iter().position(|(from, _)| *from == other) {
                     Some(at) => at,

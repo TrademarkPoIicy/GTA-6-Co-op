@@ -75,6 +75,10 @@ sites! {
 /// The script lock, and the pool of the world's vehicles.
 const SCRIPT_LOCK: usize = 0xaad_44e0;
 const VEHICLE_POOL: usize = 0xabb_e8c8;
+/// The pool of the world's people (as Menyoo DX12's offsets have it; laid
+/// out as the vehicles' is).
+const PED_POOL: usize = 0xabb_6918;
+const KIND_PED: u8 = 3;
 /// In an entity: its kind, its model's record, its number among the entities.
 const ENTITY_KIND: usize = 0x30;
 const ENTITY_MODEL: usize = 0x20;
@@ -594,6 +598,49 @@ pub(crate) unsafe fn each_vehicle(mut each: impl FnMut(usize)) {
             let record = pool.storage + i * pool.stride as usize;
             if *((record + ENTITY_KIND) as *const u8) == KIND_VEHICLE {
                 each(record);
+            }
+        }
+    }
+}
+
+/// Every person of the world: (their place in the pool, their record).
+///
+/// # Safety
+/// On a thread of the title's scripts.
+pub(crate) unsafe fn each_person(mut each: impl FnMut(u16, usize)) {
+    let (base, size) = (BASE.load(Ordering::Relaxed), SIZE.load(Ordering::Relaxed));
+    if PED_POOL + 8 > size {
+        return;
+    }
+    let Some(pool) = read::<usize>(base + PED_POOL) else {
+        return;
+    };
+    if !readable(pool, std::mem::size_of::<Pool>()) {
+        return;
+    }
+    // SAFETY: the title's pool, read as its own code reads it and only if
+    // it looks as a pool of entities does; each record is looked at only
+    // if its memory is there.
+    unsafe {
+        let pool = &*(pool as *const Pool);
+        let stride = pool.stride as usize;
+        let sane = pool.storage != 0
+            && pool.slots != 0
+            && (0x100..=0x8000).contains(&stride)
+            && stride % 16 == 0
+            && (1..=4096).contains(&pool.capacity)
+            && pool.mask != 0;
+        if !sane || !readable(pool.slots, 4 * pool.capacity as usize) {
+            return;
+        }
+        for i in 0..pool.capacity as usize {
+            let state = *((pool.slots + 4 * i) as *const u32);
+            if state & pool.mask != pool.mask {
+                continue;
+            }
+            let record = pool.storage + i * stride;
+            if readable(record, 0x100) && *((record + ENTITY_KIND) as *const u8) == KIND_PED {
+                each(i as u16, record);
             }
         }
     }

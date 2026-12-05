@@ -493,6 +493,11 @@ fn main() {
         if said.elapsed() >= Duration::from_secs(5) {
             said = Instant::now();
             let names: Vec<&str> = client.roster.iter().map(|m| m.name.as_str()).collect();
+            // The host's people, if the host tells them.
+            let crowd = client.crowd_views(now);
+            if !crowd.is_empty() {
+                println!("the host's people: {} near the host, the first at {:.1?}\r", crowd.len(), crowd[0].1.position);
+            }
             // Where the first of the others is, as this player sees them.
             if let Some(view) = client.views(now).first() {
                 println!("{} is at {:.1?}\r", view.name, view.state.position);

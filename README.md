@@ -48,6 +48,11 @@ character (shoot, hit, run over) hurts that player in their own game and
 can kill them. All three are new and not yet tried in a real game; each
 has a switch (see the how-to).
 
+**The host's people for everyone** (a switch, off until set: new and
+heavy). The host's game tells the people near the host, and a joined game
+shows those in place of its own people and traffic. The first part of one
+world of people; not yet tried in a real game.
+
 **The host's clock and weather.** While playing, everyone's game is kept at
 the host's time of day and weather: the host's game tells them once a
 second, a joined game is set to them (and has its own weather back when it
@@ -143,8 +148,10 @@ version), `tools/online/6M.sh` (runs it inside the game's Wine on Linux).
 **Not yet, either way:** each game is still its own world with the others
 moving through it. Bringing the worlds together is being built in steps:
 the host's story to those who join (there, with the app); the host's clock
-and weather (there); then one set of people and traffic (the host's, shown
-to everyone); then missions and cutscenes for two, and shots and damage.
+and weather (there); one set of people (a first part is there, behind a
+switch); players on the map and fighting between players (there); then
+missions and cutscenes for two, and the people of the world reacting and
+being hurt for all.
 Vehicles in play have not been seen yet either.
 
 How to host, join, test and tune: [tools/online/README.md](tools/online/README.md).

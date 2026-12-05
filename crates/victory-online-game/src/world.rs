@@ -368,6 +368,9 @@ struct Avatar {
     health_set_ms: f64,
     dead_here_ms: Option<f64>,
     was_dead: bool,
+    /// One of the host's people, not a player: nothing is said of it in
+    /// the log, and nobody fights it.
+    of_the_crowd: bool,
 }
 
 /// A vehicle here that one of the players drives: where a passenger's
@@ -397,6 +400,7 @@ impl Avatar {
             health_set_ms: f64::MIN,
             dead_here_ms: None,
             was_dead: false,
+            of_the_crowd: false,
         }
     }
 
@@ -575,7 +579,9 @@ impl Avatar {
                         return;
                     }
                     let Some(number) = engine::model_number(self.model) else {
-                        tracing::warn!(player = %self.name, model = format_args!("{:#x}", self.model), "online: this game has no such character model");
+                        if !self.of_the_crowd {
+                            tracing::warn!(player = %self.name, model = format_args!("{:#x}", self.model), "online: this game has no such character model");
+                        }
                         self.stage = Stage::Failed { until: now + 6.0 * RETRY_MS };
                         return;
                     };
@@ -595,7 +601,9 @@ impl Avatar {
                                 );
                                 call(Native::SetPedKeepTask, Args::new().entity(id).flag(true));
                                 call(Native::SetPedCanRagdoll, Args::new().entity(id).flag(false));
-                                tracing::info!(player = %self.name, "online: is here");
+                                if !self.of_the_crowd {
+                                    tracing::info!(player = %self.name, "online: is here");
+                                }
                                 self.stage = Stage::Here { ped, id };
                                 self.walk = None;
                                 self.seated = false;
@@ -605,7 +613,9 @@ impl Avatar {
                                 self.health = None;
                             }
                             None => {
-                                tracing::warn!(player = %self.name, "online: the game did not make their character");
+                                if !self.of_the_crowd {
+                                    tracing::warn!(player = %self.name, "online: the game did not make their character");
+                                }
                                 self.hold.release();
                                 self.stage = Stage::Failed { until: now + RETRY_MS };
                             }
@@ -629,7 +639,7 @@ impl Avatar {
                         self.seated = false;
                         return;
                     }
-                    if self.fight(id, me, state, now) {
+                    if !self.of_the_crowd && self.fight(id, me, state, now) {
                         return;
                     }
                     if state.has(flag::IN_VEHICLE) {
@@ -877,6 +887,12 @@ struct World {
     beside: Beside,
     /// The others' blips on the map.
     map: OnMap,
+    /// The people of the world: hosting, where each was at the last reading
+    /// (their number, themselves, what they rode in); joined, the host's
+    /// people as shown here (their number, their stand-in).
+    crowd_was: Vec<(u16, Option<(f64, Vec3)>, Option<(f64, Vec3)>)>,
+    crowd: Vec<(u16, Avatar)>,
+    crowd_ms: f64,
     /// When the world's clock and weather were last told or followed.
     world_ms: f64,
     /// Joined: the weather is held at the host's (to be let go at the end).
@@ -906,6 +922,9 @@ static WORLD: Mutex<World> = Mutex::new(World {
         blips: Vec::new(),
         moved_ms: f64::MIN,
     },
+    crowd_was: Vec::new(),
+    crowd: Vec::new(),
+    crowd_ms: f64::MIN,
     world_ms: f64::MIN,
     weather_held: false,
     was: None,
@@ -968,14 +987,21 @@ fn speed(was: &mut Option<(f64, Vec3)>, now: f64, at: Vec3) -> Vec3 {
     out
 }
 
-/// The player's own state, read from the title.
-unsafe fn sample(world: &mut World, me: Entity, now: f64) -> Option<PlayerState> {
-    // SAFETY (whole body): on the script thread, with the player's own id.
+/// A person's state, read from the title: the player's own, or one of the
+/// world's people. `was` and `car_was` are where they (and what they ride
+/// in) were at the last reading, for their speed.
+unsafe fn sample(
+    was: &mut Option<(f64, Vec3)>,
+    car_was: &mut Option<(f64, Vec3)>,
+    me: Entity,
+    now: f64,
+) -> Option<PlayerState> {
+    // SAFETY (whole body): on the script thread, with a person's id.
     unsafe {
         let position = coords(me)?;
         let mut state = PlayerState {
             position,
-            velocity: speed(&mut world.was, now, position),
+            velocity: speed(was, now, position),
             heading: heading(me)?,
             health: call(Native::GetEntityHealth, Args::new().entity(me))
                 .map_or(0, |r| (r[0] as i32).clamp(0, i32::from(u16::MAX)) as u16),
@@ -1032,11 +1058,11 @@ unsafe fn sample(world: &mut World, me: Entity, now: f64) -> Option<PlayerState>
                     model: model(vehicle),
                     position: at,
                     rotation,
-                    velocity: speed(&mut world.car_was, now, at),
+                    velocity: speed(car_was, now, at),
                     seat: if drives { -1 } else { 0 },
                 };
             }
-            None => world.car_was = None,
+            None => *car_was = None,
         }
         Some(state)
     }
@@ -1257,6 +1283,131 @@ unsafe fn show_on_map(map: &mut OnMap, views: &[View], now: f64) {
             }
         }
     }
+}
+
+/// The host's people: those within this far of the host are told, no more
+/// than this many (the nearest), this often.
+const CROWD_REACH_M: f32 = 70.0;
+const CROWD_MOST: usize = 20;
+const CROWD_EVERY_MS: f64 = 200.0;
+/// A joined game shows those of them within this far of its own player.
+const CROWD_SHOWN_M: f32 = 150.0;
+
+/// Hosting: tells the session the people near the player (not the player,
+/// not the others' stand-ins): the nearest, each under their place in the
+/// title's pool of people.
+///
+/// # Safety
+/// On the title's script thread; `me` is the player's own character.
+unsafe fn tell_crowd(world: &mut World, me: Entity, here: Vec3, now: f64) {
+    // SAFETY (whole body): commands of the title, on its script thread.
+    unsafe {
+        let mine = engine::ped_of(me);
+        let stand_ins: Vec<usize> = world
+            .avatars
+            .iter()
+            .filter_map(|a| match a.stage {
+                Stage::Here { ped, .. } => Some(ped),
+                _ => None,
+            })
+            .collect();
+        // Who is near: (how far, their number, their id).
+        let mut near: Vec<(f32, u16, Entity)> = Vec::new();
+        engine::each_person(|number, record| {
+            if Some(record) == mine || stand_ins.contains(&record) {
+                return;
+            }
+            let Some(id) = script_id(record) else { return };
+            let Some(at) = coords(id) else { return };
+            let apart = far(at, here);
+            if apart <= CROWD_REACH_M && !asks(Native::IsEntityDead, id) {
+                near.push((apart, number, id));
+            }
+        });
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        near.truncate(CROWD_MOST);
+        world.crowd_was.retain(|(number, _, _)| near.iter().any(|(_, n, _)| n == number));
+        let mut people = Vec::with_capacity(near.len());
+        for (_, number, id) in near {
+            let slot = match world.crowd_was.iter().position(|(n, _, _)| *n == number) {
+                Some(slot) => slot,
+                None => {
+                    world.crowd_was.push((number, None, None));
+                    world.crowd_was.len() - 1
+                }
+            };
+            let (_, was, car_was) = &mut world.crowd_was[slot];
+            if let Some(state) = sample(was, car_was, id, now) {
+                people.push((number, state));
+            }
+        }
+        victory_online::tell_crowd(people);
+    }
+}
+
+/// Joined: this game's own people and traffic are turned off (for the
+/// frame: asked again at every step), and the host's are shown, each as a
+/// player's stand-in is.
+///
+/// # Safety
+/// On the title's script thread; `me` is the player's own character.
+unsafe fn follow_crowd(world: &mut World, me: Entity, now: f64, seats: &[Seatable], tune: &Tune) {
+    // SAFETY (whole body): commands of the title, on its script thread.
+    unsafe {
+        for native in [
+            Native::SetPedDensityMultiplierThisFrame,
+            Native::SetScenarioPedDensityMultiplierThisFrame,
+            Native::SetAmbientPedDensityMultiplierThisFrame,
+            Native::SetVehicleDensityMultiplierThisFrame,
+            Native::SetRandomVehicleDensityMultiplierThisFrame,
+            Native::SetParkedVehicleDensityMultiplierThisFrame,
+        ] {
+            call(native, Args::new().float(0.0));
+        }
+        // Only those near this game's player are shown: far off, the
+        // world they would stand in is not loaded here.
+        let Some(here) = coords(me) else { return };
+        let mut views = victory_online::crowd_views();
+        views.retain(|(_, state)| far(state.position, here) <= CROWD_SHOWN_M);
+        // Who is gone from the host's world (or far from here) goes from here.
+        for (number, avatar) in &mut world.crowd {
+            if !views.iter().any(|(n, _)| n == number) {
+                avatar.remove();
+            }
+        }
+        world.crowd.retain(|(number, _)| views.iter().any(|(n, _)| n == number));
+        for (number, state) in views {
+            let view = View {
+                id: 0,
+                name: String::new(),
+                state,
+            };
+            let at = match world.crowd.iter().position(|(n, _)| *n == number) {
+                Some(at) => at,
+                None => {
+                    if world.crowd.len() >= CROWD_MOST {
+                        continue;
+                    }
+                    let mut avatar = Avatar::new(&view);
+                    avatar.of_the_crowd = true;
+                    world.crowd.push((number, avatar));
+                    world.crowd.len() - 1
+                }
+            };
+            world.crowd[at].1.update(&view, me, now, seats, tune);
+        }
+    }
+}
+
+/// Takes the host's people out of this game (the setting went off, or the
+/// session ended).
+unsafe fn dismiss_crowd(world: &mut World) {
+    for (_, avatar) in &mut world.crowd {
+        // SAFETY: on the title's script thread.
+        unsafe { avatar.remove() };
+    }
+    world.crowd.clear();
+    world.crowd_was.clear();
 }
 
 /// A joined player is put beside the host once, at the start of the
@@ -1525,6 +1676,7 @@ pub(super) unsafe fn tick() {
             }
             world.avatars.clear();
             let_weather_go(world);
+            dismiss_crowd(world);
             // No session: the others' blips go (when the layer next rides
             // on the script that keeps them).
             if !world.map.blips.is_empty() {
@@ -1553,7 +1705,7 @@ pub(super) unsafe fn tick() {
         let mut mine = None;
         if now - world.sampled_ms >= SAMPLE_EVERY_MS {
             world.sampled_ms = now;
-            match sample(world, me, now) {
+            match sample(&mut world.was, &mut world.car_was, me, now) {
                 Some(state) => {
                     mine = Some(state);
                     victory_online::set_local(state);
@@ -1622,6 +1774,24 @@ pub(super) unsafe fn tick() {
                 avatar.name.clone_from(&view.name);
                 avatar.update(view, me, now, &seats, &tune);
             }
+        }
+        // The people of the world: the host's game tells them, a joined
+        // game shows them in place of its own.
+        match victory_online::crowd_part() {
+            victory_online::CrowdPart::None => {
+                if !world.crowd.is_empty() || !world.crowd_was.is_empty() {
+                    dismiss_crowd(world);
+                }
+            }
+            victory_online::CrowdPart::Tell => {
+                if now - world.crowd_ms >= CROWD_EVERY_MS
+                    && let Some(here) = coords(me)
+                {
+                    world.crowd_ms = now;
+                    tell_crowd(world, me, here, now);
+                }
+            }
+            victory_online::CrowdPart::Follow => follow_crowd(world, me, now, &seats, &tune),
         }
     }
 }

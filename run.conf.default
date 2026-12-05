@@ -48,6 +48,15 @@ VICTORY_ONLINE_INTERNET=
 # label: Test players
 VICTORY_ONLINE_TEST=
 
+# One set of people for everyone: the host's. While you host, the people
+# near you are told to the session; while you are in someone's session, your
+# game's own people and traffic are turned off and the host's are shown
+# (those near you). New and heavy: off until set to 1, and the host and the
+# players who join must all have it on.
+# choices: 1|0
+# label: Host's people for everyone
+VICTORY_ONLINE_CROWD=
+
 # The other players on the game's map and radar: a blip each, where they
 # are. 0: none.
 # choices: 1|0

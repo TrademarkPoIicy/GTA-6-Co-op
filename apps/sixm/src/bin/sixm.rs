@@ -342,6 +342,18 @@ mod app {
             session.push_str(&format!("VICTORY_ONLINE_STORY={}\n", u8::from(story)));
             keep("story", if story { "y" } else { "n" });
         }
+        // One set of people for everyone: both the host and those who join
+        // say yes for it to be.
+        let crowd = yes(
+            if hosting {
+                "Show the people near you to those who join, in place of their own (new, heavy)"
+            } else {
+                "See the host's people in place of your own (new, heavy; the host must have said yes too)"
+            },
+            or("crowd", "n") == "y",
+        );
+        session.push_str(&format!("VICTORY_ONLINE_CROWD={}\n", u8::from(crowd)));
+        keep("crowd", if crowd { "y" } else { "n" });
         let port = ask("Port", &or("port", "47600"));
         let password = ask("Session password (Enter if none)", "");
         let name = ask("Your name", &or("name", "Player"));

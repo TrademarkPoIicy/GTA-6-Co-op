@@ -173,6 +173,12 @@ natives! {
     GetClockHours = 0x3d4e_6e66_37d3_0df7 @ 0x3cd_0e10;
     GetClockMinutes = 0x47dc_2440_b1e9_ddce @ 0x3cd_0e60;
     SetClockTime = 0x04d2_1127_c5ad_3a60 @ 0x3cd_69a0;
+    SetPedDensityMultiplierThisFrame = 0x20e1_0293_d13a_dd21 @ 0x4bd_8960;
+    SetScenarioPedDensityMultiplierThisFrame = 0x5e3f_c767_85aa_9ebc @ 0x4bd_b5e0;
+    SetAmbientPedDensityMultiplierThisFrame = 0x1df5_91da_54f2_aac0 @ 0x4bd_bd40;
+    SetVehicleDensityMultiplierThisFrame = 0x03d8_4ecc_9f9c_8b14 @ 0x4a9_2990;
+    SetRandomVehicleDensityMultiplierThisFrame = 0x6f1e_15f3_e06e_2bbb @ 0x4a9_0fd0;
+    SetParkedVehicleDensityMultiplierThisFrame = 0xc729_e2b5_0120_5689 @ 0x4a9_08c0;
     BlipAddForCoords = 0x0969_2ffd_aab2_62ac @ 0x44b_bfe0;
     SetBlipCoords = 0x1dc2_b631_b009_8b0a @ 0x44c_28c0;
     RemoveBlip = 0xb855_5ab5_0d3c_3625 @ 0x44c_2080;
