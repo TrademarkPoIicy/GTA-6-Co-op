@@ -102,6 +102,58 @@ fn keys() -> Receiver<u8> {
     keys
 }
 
+#[cfg(windows)]
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn GetAsyncKeyState(key: i32) -> i16;
+    fn GetForegroundWindow() -> isize;
+    fn GetClassNameW(window: isize, name: *mut u16, len: i32) -> i32;
+}
+
+/// Windows: which of W A S D (or the arrow keys) are down right now, as a
+/// way, and whether Shift is; `None` with none of them down, or while the
+/// window in front is not a console or terminal (keys typed elsewhere are
+/// not this program's). Reading the keys' state does not depend on what
+/// kind of console the program was started in, and tells a key let go at
+/// once.
+#[cfg(windows)]
+fn keys_down() -> Option<([f32; 2], bool)> {
+    // SAFETY: plain questions to the system about the keyboard and the
+    // window in front; the name buffer is this function's.
+    unsafe {
+        let mut class = [0u16; 64];
+        let len = GetClassNameW(GetForegroundWindow(), class.as_mut_ptr(), class.len() as i32);
+        let class = String::from_utf16_lossy(&class[..len.clamp(0, 64) as usize]);
+        // The classic console window, Windows Terminal, and (in case the
+        // name cannot be read) anything unnamed.
+        if !(class.is_empty() || class == "ConsoleWindowClass" || class.starts_with("CASCADIA")) {
+            return None;
+        }
+        let down = |key: i32| GetAsyncKeyState(key) as u16 & 0x8000 != 0;
+        let mut way = [0.0f32; 2];
+        if down(0x57) || down(0x26) {
+            way[1] += 1.0;
+        }
+        if down(0x53) || down(0x28) {
+            way[1] -= 1.0;
+        }
+        if down(0x41) || down(0x25) {
+            way[0] -= 1.0;
+        }
+        if down(0x44) || down(0x27) {
+            way[0] += 1.0;
+        }
+        let length = way[0].hypot(way[1]);
+        (length > 0.0).then(|| ([way[0] / length, way[1] / length], down(0x10)))
+    }
+}
+
+/// Elsewhere the terminal's key presses are all there is.
+#[cfg(not(windows))]
+fn keys_down() -> Option<([f32; 2], bool)> {
+    None
+}
+
 /// Gives the terminal back as it was.
 fn restore_terminal() {
     #[cfg(unix)]
@@ -119,6 +171,11 @@ struct Steered {
     /// The pace set for good: 1 walk, 2 run, 3 sprint.
     pace: u8,
     heading: f32,
+    /// The keys' real state has been seen (Windows): a key let go stops at
+    /// once, with no wait for a repeat that will not come.
+    exact: bool,
+    /// What was last said of the movement, to say changes only.
+    said: String,
 }
 
 impl Steered {
@@ -150,8 +207,8 @@ impl Steered {
     /// The state `dt` seconds on, at `now`, on the ground at `ground`.
     fn step(&mut self, now: f64, dt: f32, ground: f32, like: &PlayerState) -> PlayerState {
         // A held key repeats within this; a little over the wait before the
-        // first repeat.
-        let held = now - self.seen < 700.0;
+        // first repeat. With the keys' real state, a moment is enough.
+        let held = now - self.seen < if self.exact { 120.0 } else { 700.0 };
         let pace = if self.running { self.pace.max(2) } else { self.pace };
         let (speed, gait) = match (held, pace) {
             (false, _) => (0.0, Gait::Still),
@@ -167,6 +224,30 @@ impl Steered {
         if held {
             // The title's count: 0 is north, counter-clockwise.
             self.heading = (-self.way[0]).atan2(self.way[1]).rem_euclid(std::f32::consts::TAU);
+        }
+        // Said when it changes, so that whoever steers sees the keys taken.
+        let doing = if held {
+            let to = match (self.way[0].round() as i32, self.way[1].round() as i32) {
+                (0, 1) => "north",
+                (0, -1) => "south",
+                (1, 0) => "east",
+                (-1, 0) => "west",
+                (1, 1) => "north-east",
+                (-1, 1) => "north-west",
+                (1, -1) => "south-east",
+                _ => "south-west",
+            };
+            format!("{} {to}", match gait {
+                Gait::Sprint => "sprinting",
+                Gait::Run => "running",
+                _ => "walking",
+            })
+        } else {
+            "standing".to_owned()
+        };
+        if doing != self.said {
+            println!("  {doing}\r");
+            self.said = doing;
         }
         PlayerState {
             position: self.at,
@@ -285,8 +366,9 @@ fn main() {
     };
     println!("asking {} in as {name}...", client.server());
     let pressed = by_keys.then(|| {
-        println!("W A S D or the arrow keys: walk north, west, south, east while held; with Shift: run;");
+        println!("W A S D or the arrow keys: walk north, west, south, east while held; with Shift: run;\r");
         println!("1 2 3: walk, run, sprint for good; Space: stop; Q: end.\r");
+        println!("Keep this window in front while you steer; it says what it is doing as keys are taken.\r");
         keys()
     });
     let mut steered: Option<Steered> = None;
@@ -320,14 +402,25 @@ fn main() {
                 running: false,
                 pace: 1,
                 heading: c.heading,
+                exact: false,
+                said: "standing".to_owned(),
             });
             stepped = now;
             println!("in the world beside them: steer with the keys\r");
         }
         let mut ended = false;
         if let (Some(pressed), Some(player)) = (&pressed, steered.as_mut()) {
+            // The keys' real state, where the system tells it.
+            if let Some((way, running)) = keys_down() {
+                (player.way, player.running, player.seen, player.exact) = (way, running, now, true);
+            }
             while let Ok(key) = pressed.try_recv() {
-                ended |= !player.key(key, now);
+                // With the real state known, the letters' presses add
+                // nothing but a late stop.
+                let steers = matches!(key.to_ascii_lowercase(), b'w' | b'a' | b's' | b'd');
+                if !(player.exact && steers) {
+                    ended |= !player.key(key, now);
+                }
             }
         } else if let Some(pressed) = &pressed {
             // Not in the world yet: only the key that ends is heard.
