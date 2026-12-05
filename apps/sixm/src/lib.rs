@@ -6,8 +6,8 @@
 //!
 //! - `6m-session.txt`, written by the app: the session to be in, as
 //!   `NAME=value` lines (`VICTORY_ONLINE_SESSION=host|join|off`, `_SERVER`,
-//!   `_PORT`, `_NAME`, `_KEY`, `_INTERNET`, `_TEST`, `_INDICATOR`). Read
-//!   again whenever it changes.
+//!   `_PORT`, `_NAME`, `_KEY`, `_INTERNET`, `_TEST`, `_INDICATOR`, `_CLOCK`,
+//!   `_STORY`, `_SAVES`). Read again whenever it changes.
 //! - `6m-status.txt`, written here once a second: whether it is attached,
 //!   where the session stands, who is in it, what to tell friends, where
 //!   the game's saves are and where the story stands (shared by a host,

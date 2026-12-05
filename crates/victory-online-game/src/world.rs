@@ -743,6 +743,10 @@ unsafe fn asks_model(native: Native, model: u64) -> bool {
 struct World {
     avatars: Vec<Avatar>,
     sampled_ms: f64,
+    /// When the world's clock and weather were last told or followed.
+    world_ms: f64,
+    /// Joined: the weather is held at the host's (to be let go at the end).
+    weather_held: bool,
     /// Where the player (and their vehicle) was at the last reading, for
     /// their speed: the title has no command that tells it.
     was: Option<(f64, Vec3)>,
@@ -757,6 +761,8 @@ struct World {
 static WORLD: Mutex<World> = Mutex::new(World {
     avatars: Vec::new(),
     sampled_ms: f64::MIN,
+    world_ms: f64::MIN,
+    weather_held: false,
     was: None,
     car_was: None,
     tune: Tune::DEFAULT,
@@ -891,6 +897,132 @@ unsafe fn sample(world: &mut World, me: Entity, now: f64) -> Option<PlayerState>
     }
 }
 
+/// How often the world's clock and weather are told (hosting) or followed
+/// (joined).
+const WORLD_EVERY_MS: f64 = 1_000.0;
+/// A joined game's clock is set to the host's when it is further off than
+/// this, in the game's seconds (its clock runs by itself in between).
+const CLOCK_SLACK_S: i32 = 90;
+/// And its weather when the mix of the two types is further off than this.
+const WEATHER_SLACK: f32 = 0.04;
+
+/// The game's clock and weather as they are now.
+///
+/// # Safety
+/// On the title's script thread.
+unsafe fn world_now() -> Option<victory_online::WorldState> {
+    // SAFETY (whole body): commands of the title, on its script thread; the
+    // weather's command writes into the three places it is given.
+    unsafe {
+        let clock = |native| call(native, Args::new()).map(|r| r[0] as i32);
+        let (hour, minute, second) = (
+            clock(Native::GetClockHours)?,
+            clock(Native::GetClockMinutes)?,
+            clock(Native::GetClockSeconds)?,
+        );
+        let (mut weather, mut next, mut mix) = (0u32, 0u32, 0f32);
+        call(
+            Native::GetCurrWeatherState,
+            Args::new()
+                .cell(&raw mut weather as u64)
+                .cell(&raw mut next as u64)
+                .cell(&raw mut mix as u64),
+        )?;
+        ((0..24).contains(&hour) && (0..60).contains(&minute) && (0..60).contains(&second) && mix.is_finite()).then(
+            || victory_online::WorldState {
+                hour: hour as u8,
+                minute: minute as u8,
+                second: second as u8,
+                weather,
+                weather_next: next,
+                weather_mix: mix.clamp(0.0, 1.0),
+            },
+        )
+    }
+}
+
+/// The world's clock and weather: the host's game tells them, a joined
+/// game is set to them.
+///
+/// # Safety
+/// On the title's script thread.
+unsafe fn share_world(world: &mut World) {
+    // SAFETY (whole body): commands of the title, on its script thread.
+    unsafe {
+        match victory_online::world_part() {
+            victory_online::WorldPart::None => let_weather_go(world),
+            victory_online::WorldPart::Tell => {
+                if let Some(now) = world_now() {
+                    victory_online::tell_world(now);
+                }
+            }
+            victory_online::WorldPart::Follow(None) => {}
+            victory_online::WorldPart::Follow(Some(host)) => {
+                let Some(here) = world_now() else { return };
+                if here.clock_apart(&host) > CLOCK_SLACK_S {
+                    // Only the time is set (the last cell off: nothing else
+                    // of the game's day is touched).
+                    call(
+                        Native::SetClockTime,
+                        Args::new()
+                            .int(i32::from(host.hour))
+                            .int(i32::from(host.minute))
+                            .int(i32::from(host.second))
+                            .flag(false),
+                    );
+                    if !world.weather_held {
+                        tracing::info!(
+                            hour = host.hour,
+                            minute = host.minute,
+                            "online: this game's clock and weather follow the host's"
+                        );
+                    }
+                }
+                let differs = here.weather != host.weather
+                    || here.weather_next != host.weather_next
+                    || (here.weather_mix - host.weather_mix).abs() > WEATHER_SLACK;
+                if differs || !world.weather_held {
+                    // Held: the game's own weather does not move on by
+                    // itself while the host's is followed.
+                    call(
+                        Native::SetCurrWeatherState,
+                        Args::new()
+                            .cell(u64::from(host.weather))
+                            .cell(u64::from(host.weather_next))
+                            .float(host.weather_mix)
+                            .flag(true),
+                    );
+                    world.weather_held = true;
+                }
+            }
+        }
+    }
+}
+
+/// Gives the weather back to the game, if it was held at a host's.
+///
+/// # Safety
+/// On the title's script thread.
+unsafe fn let_weather_go(world: &mut World) {
+    if !world.weather_held {
+        return;
+    }
+    world.weather_held = false;
+    // SAFETY: commands of the title, on its script thread.
+    unsafe {
+        if let Some(here) = world_now() {
+            call(
+                Native::SetCurrWeatherState,
+                Args::new()
+                    .cell(u64::from(here.weather))
+                    .cell(u64::from(here.weather_next))
+                    .float(here.weather_mix)
+                    .flag(false),
+            );
+        }
+    }
+}
+
 /// One step of the layer's part in the world.
 ///
 /// # Safety
@@ -905,9 +1037,14 @@ pub(super) unsafe fn tick() {
                 avatar.remove();
             }
             world.avatars.clear();
+            let_weather_go(world);
             return;
         }
         let now = victory_online::clock_ms();
+        if now - world.world_ms >= WORLD_EVERY_MS {
+            world.world_ms = now;
+            share_world(world);
+        }
         retune(world, now);
         let tune = world.tune;
         let Some(me) = call(Native::PlayerPedId, Args::new()).and_then(entity_of) else {

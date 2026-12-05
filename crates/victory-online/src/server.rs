@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use std::sync::{Arc, Mutex};
 
-use crate::proto::{self, Member, Message, PlayerState, Refusal, Via};
+use crate::proto::{self, Member, Message, PlayerState, Refusal, Via, WorldState};
 use crate::seal::{self, Header, Key, Window};
 use crate::story::Story;
 
@@ -50,6 +50,9 @@ pub struct Server {
     roster_sent: Instant,
     /// The story those who join may fetch.
     story: Shared,
+    /// A world this server gives out by itself (a server that is not in a
+    /// game, for trying): told to everyone with the roster.
+    own_world: Option<WorldState>,
     /// Said once per change: who joined, who left.
     log: Box<dyn FnMut(&str) + Send>,
 }
@@ -73,6 +76,7 @@ impl Server {
             test_players: false,
             roster_sent: Instant::now(),
             story: Shared::default(),
+            own_world: None,
             log: Box::new(|_| {}),
         })
     }
@@ -87,6 +91,13 @@ impl Server {
     /// holds at the time.
     pub fn share(&mut self, story: Shared) {
         self.story = story;
+    }
+
+    /// Has the server tell everyone this world, once a second: for a
+    /// server that is not in a host's game (trying things out). A host's
+    /// game tells its own world instead.
+    pub fn tell_world(&mut self, world: Option<WorldState>) {
+        self.own_world = world;
     }
 
     /// Where joins and leaves are said.
@@ -182,6 +193,9 @@ impl Server {
         let to: Vec<SocketAddr> = self.clients.iter().map(|c| c.addr).collect();
         for addr in to {
             self.send(addr, &roster);
+            if let Some(world) = self.own_world {
+                self.send(addr, &Message::World(world));
+            }
         }
     }
 
@@ -222,6 +236,14 @@ impl Server {
         match message {
             Message::State(state) => self.relay(id, state),
             Message::Ping(t) => self.send(from, &Message::Pong(t)),
+            // The host's world: believed only from the game on the server's
+            // own PC (the host's), and passed on to everyone else.
+            Message::World(world) if self.own_world.is_none() && Via::of(from.ip()) == Via::ThisPc => {
+                let to: Vec<SocketAddr> = self.clients.iter().filter(|c| c.id != id).map(|c| c.addr).collect();
+                for addr in to {
+                    self.send(addr, &Message::World(world));
+                }
+            }
             Message::StoryAsk => {
                 let story = self.story.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let answer = match story {

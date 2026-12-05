@@ -6,6 +6,10 @@
 #
 # Usage: 6M.sh            finds the running game by itself
 #        6M.sh <pid>      the game's process, if it is not found
+#
+# With no game running, and another player's story in place of your own
+# saves, it offers to put your own back (6M-saves, beside this script, does
+# that; `6M-saves status|back <saves folder>` by hand).
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 finish() {
   echo
@@ -29,6 +33,22 @@ if [ -z "$pid" ]; then
 fi
 if [ -z "$pid" ] || [ ! -r "/proc/$pid/environ" ]; then
   echo "The game is not running (or is run by another user)."
+  # No game: the moment the saves can be changed. If another player's story
+  # is in place of the player's own saves, they can come back now.
+  saves=$(sed -n 's/^saves=//p' "$here/6m.txt" 2> /dev/null | tail -n 1 | tr -d '\r')
+  case "$saves" in [A-Za-z]:\\*) saves=${saves#??}; saves=${saves//\\//};; esac
+  if [ -n "$saves" ] && [ -d "$saves" ] && [ -x "$here/6M-saves" ]; then
+    placed=$("$here/6M-saves" status "$saves" 2> /dev/null | sed -n "s/^in place: \\(.*'s story\\) .*/\\1/p")
+    if [ -n "$placed" ]; then
+      echo
+      echo "$placed is in place of your own saves (yours are set aside, safe)."
+      if [ -t 0 ]; then
+        read -r -p "Put your own saves back now? (y/n) [n]: " answer
+        case "$answer" in y*|Y*) "$here/6M-saves" back "$saves";; esac
+      fi
+      echo
+    fi
+  fi
   echo "Start your game, load into the world, then start this again."
   finish 2
 fi

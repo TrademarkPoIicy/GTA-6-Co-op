@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub use client::{Phase, View};
-pub use proto::{Gait, Member, PlayerState, VehicleState, Via, flag};
+pub use proto::{Gait, Member, PlayerState, VehicleState, Via, WorldState, flag};
 
 /// What the player chose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -57,6 +57,10 @@ pub struct Settings {
     /// 0): a small sign at the corner of the game's window that says where
     /// the session stands.
     pub indicator: bool,
+    /// The host's clock and weather for everyone (`VICTORY_ONLINE_CLOCK`;
+    /// on unless 0). Host: the game's clock and weather are told to the
+    /// session. Join: this game is set to them.
+    pub clock: bool,
     /// The story (`VICTORY_ONLINE_STORY=1`). Host: those who join may fetch
     /// a copy of the host's saves. Join: the host's story is fetched and
     /// kept ready beside the player's own saves (see [`story`]).
@@ -95,6 +99,7 @@ impl Default for Settings {
             internet: false,
             test: false,
             indicator: true,
+            clock: true,
             story: false,
             saves: String::new(),
         }
@@ -125,6 +130,7 @@ impl Settings {
             internet: text("VICTORY_ONLINE_INTERNET").as_deref() == Some("1"),
             test: text("VICTORY_ONLINE_TEST").as_deref() == Some("1"),
             indicator: text("VICTORY_ONLINE_INDICATOR").as_deref() != Some("0"),
+            clock: text("VICTORY_ONLINE_CLOCK").as_deref() != Some("0"),
             story: text("VICTORY_ONLINE_STORY").as_deref() == Some("1"),
             saves: text("VICTORY_ONLINE_SAVES").unwrap_or_default(),
         }
@@ -474,6 +480,9 @@ fn keep_story(shared: &Mutex<Shared>, stop: &AtomicBool, held: &server::Shared, 
 }
 
 struct Shared {
+    /// Host: this game's world, to be told to the session; `None` when
+    /// there is nothing new to tell.
+    world_out: Option<WorldState>,
     local: Option<PlayerState>,
     client: Option<client::Client>,
     status: Status,
@@ -556,6 +565,7 @@ fn begin(settings: &Settings) -> Result<(), String> {
         _ => format!("{}:{}", settings.server, settings.port),
     };
     let shared = Arc::new(Mutex::new(Shared {
+        world_out: None,
         local: None,
         status: Status {
             mode: settings.mode,
@@ -652,6 +662,9 @@ fn begin(settings: &Settings) -> Result<(), String> {
                     let shared = &mut *shared;
                     if let Some(client) = shared.client.as_mut() {
                         client.turn(clock_ms(), shared.local.as_ref());
+                        if let Some(world) = shared.world_out.take() {
+                            client.tell_world(&world);
+                        }
                         shared.status.phase = client.phase;
                         shared.status.me = client.id;
                         shared.status.ping_ms = client.ping_ms;
@@ -739,6 +752,52 @@ pub fn active() -> bool {
 pub fn set_local(state: PlayerState) {
     if let Some(session) = lock(&SESSION).as_ref() {
         lock(&session.shared).local = Some(state);
+    }
+}
+
+/// What the session asks of the game about the world's clock and weather.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum WorldPart {
+    /// Nothing: no session, or the setting is off.
+    None,
+    /// Hosting: the game's own world is to be told ([`tell_world`]).
+    Tell,
+    /// Joined: the game is to be set to the host's world, if it is known
+    /// and fresh.
+    Follow(Option<WorldState>),
+}
+
+/// The host's world goes stale after this long without word of it.
+const WORLD_FRESH_MS: f64 = 5_000.0;
+
+/// What the game is to do about the world's clock and weather now.
+pub fn world_part() -> WorldPart {
+    let wanted = lock(&LAST).as_ref().map(|s| (s.mode, s.clock));
+    let Some(session) = lock(&SESSION).as_ref().map(|s| Arc::clone(&s.shared)) else {
+        return WorldPart::None;
+    };
+    match wanted {
+        Some((Mode::Host, true)) => WorldPart::Tell,
+        Some((Mode::Join, true)) => {
+            let shared = lock(&session);
+            let now = clock_ms();
+            WorldPart::Follow(
+                shared
+                    .client
+                    .as_ref()
+                    .and_then(|c| c.world)
+                    .filter(|(_, heard)| now - heard < WORLD_FRESH_MS)
+                    .map(|(world, _)| world),
+            )
+        }
+        _ => WorldPart::None,
+    }
+}
+
+/// Hosting: the game's world as it is now, for the session to tell.
+pub fn tell_world(world: WorldState) {
+    if let Some(session) = lock(&SESSION).as_ref() {
+        lock(&session.shared).world_out = Some(world);
     }
 }
 
@@ -847,6 +906,7 @@ mod tests {
                 internet: false,
                 test: false,
                 indicator: true,
+                clock: true,
                 story: false,
                 saves: String::new(),
             }

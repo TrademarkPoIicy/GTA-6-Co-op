@@ -173,6 +173,9 @@ natives! {
     GetClockHours = 0x3d4e_6e66_37d3_0df7 @ 0x3cd_0e10;
     GetClockMinutes = 0x47dc_2440_b1e9_ddce @ 0x3cd_0e60;
     SetClockTime = 0x04d2_1127_c5ad_3a60 @ 0x3cd_69a0;
+    GetClockSeconds = 0x9d4a_0f7f_49ef_e541 @ 0x3cd_0f00;
+    GetCurrWeatherState = 0xcbd0_eb0d_f539_864d @ 0x3e8_89d0;
+    SetCurrWeatherState = 0x5e21_92a2_05c1_c357 @ 0x3e9_2010;
     GetScreenCoordFromWorldCoord = 0x3374_f139_34af_2850 @ 0x3c0_c570;
 }
 

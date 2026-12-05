@@ -355,6 +355,12 @@ mod app {
         if !named.is_empty() {
             session.push_str(&format!("VICTORY_ONLINE_SAVES={named}\n"));
         }
+        // The host's clock and weather for everyone: on unless `clock=n`
+        // is written into the kept answers (6m.txt).
+        session.push_str(&format!(
+            "VICTORY_ONLINE_CLOCK={}\n",
+            u8::from(or("clock", "y") != "n")
+        ));
         // The sign in the game's corner: there unless `indicator=n` is
         // written into the kept answers (6m.txt).
         session.push_str(&format!(

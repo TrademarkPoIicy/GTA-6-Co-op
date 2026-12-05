@@ -48,6 +48,14 @@ VICTORY_ONLINE_INTERNET=
 # label: Test players
 VICTORY_ONLINE_TEST=
 
+# One clock and one weather for everyone: the host's. While you host, your
+# game's time of day and weather are told to the session; while you are in
+# someone's session, your game is set to theirs (and gets its own weather
+# back when you leave). 0: each game keeps its own.
+# choices: 1|0
+# label: Host's clock and weather
+VICTORY_ONLINE_CLOCK=1
+
 # A small sign at the top left corner of the game while a session is asked
 # for: where it stands ("6M - hosting - 2 players"), a dot for how it goes
 # (green in a session, amber on the way in, red when something is wrong), and

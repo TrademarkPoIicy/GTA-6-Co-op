@@ -42,15 +42,15 @@ for file in 6M-test-player-linux 6M-server-linux; do
   chmod +x "$dest/bin/$file.new"
   mv -f "$dest/bin/$file.new" "$dest/bin/$file"
 done
-# The app: the program, the part it puts into the running game, and the
-# script that runs them inside the game's own Wine. Only those three files
-# are taken out of the download.
+# The app: the program, the part it puts into the running game, the script
+# that runs them inside the game's own Wine, and the small program that
+# moves saves by hand. Only those four files are taken out of the download.
 echo "6M: getting the app into $dest/6M"
 need tar
 curl -fL --progress-bar -o "$dest/6M-linux.tar.gz.new" "https://github.com/$repo/releases/latest/download/6M-linux.tar.gz"
-tar -xzf "$dest/6M-linux.tar.gz.new" -C "$dest" --no-same-owner 6M/6M.exe 6M/sixm_hook.dll 6M/6M.sh
+tar -xzf "$dest/6M-linux.tar.gz.new" -C "$dest" --no-same-owner 6M/6M.exe 6M/sixm_hook.dll 6M/6M.sh 6M/6M-saves
 rm -f "$dest/6M-linux.tar.gz.new"
-chmod +x "$dest/6M/6M.sh"
+chmod +x "$dest/6M/6M.sh" "$dest/6M/6M-saves"
 # Opened by a click, the test player asks for the host's address, port and
 # password, then takes the keys.
 cat > "$dest/test-player.sh" <<LAUNCH

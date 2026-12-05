@@ -36,11 +36,17 @@ gets it put in place of their own saves once they close their game, and
 their next Continue is in the host's story, with the host's things. Their
 own saves are copied to a backup and set aside whole, never deleted, and
 come back when they start the app again and answer `o`. Each player keeps
-their own settings. (The step after this, keeping the two worlds alike
-while playing, is not there yet: see "Where it stands".)
+their own settings.
+
+**The host's clock and weather.** While playing, everyone's game is kept at
+the host's time of day and weather: the host's game tells them once a
+second, a joined game is set to them (and has its own weather back when it
+leaves). The rest of keeping the worlds alike while playing (people and
+traffic, missions and cutscenes) is not there yet: see "Where it stands".
 
 **New.** The app has attached to a real game and shown another player in
-it; the story handover has not yet been tried in a real game. The app
+it; the story handover and the shared clock and weather have not yet been
+tried in a real game. The app
 changes the running game's code to attach, so save first: a crash is
 possible.
 
@@ -121,16 +127,17 @@ put in while those threads run (over a billion calls, none answered
 wrong), hosting with a test player joining, joining a server, the
 indicator over the stand-in's window, and the story handed from one
 stand-in to another. **The story handover has been tried on stand-ins
-only, and nothing of the app has been run on Windows.** Its source:
+only, the shared clock and weather between test programs only, and nothing
+of the app has been run on Windows.** Its source:
 `apps/sixm` (the app and the part it puts into the game),
 `crates/victory-online-game` (the game side, shared with the built-in
 version), `tools/online/6M.sh` (runs it inside the game's Wine on Linux).
 
 **Not yet, either way:** each game is still its own world with the others
 moving through it. Bringing the worlds together is being built in steps:
-the host's story to those who join (there, with the app); then the clock
-and the weather; then one set of people and traffic (the host's, shown to
-everyone); then missions and cutscenes for two, and shots and damage.
+the host's story to those who join (there, with the app); the host's clock
+and weather (there); then one set of people and traffic (the host's, shown
+to everyone); then missions and cutscenes for two, and shots and damage.
 Vehicles in play have not been seen yet either.
 
 How to host, join, test and tune: [tools/online/README.md](tools/online/README.md).

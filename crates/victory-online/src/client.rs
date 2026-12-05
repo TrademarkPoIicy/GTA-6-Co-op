@@ -7,7 +7,7 @@ use std::io;
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
 use std::sync::Arc;
 
-use crate::proto::{self, Member, Message, PlayerState, Refusal, VehicleState, flag};
+use crate::proto::{self, Member, Message, PlayerState, Refusal, VehicleState, WorldState, flag};
 use crate::seal::{self, Header, Key, Window};
 use crate::story::Story;
 
@@ -233,6 +233,8 @@ pub struct Client {
     sent_ms: f64,
     ping_sent_ms: f64,
     heard_ms: f64,
+    /// The host's world as last told, and when (this player's clock).
+    pub world: Option<(WorldState, f64)>,
     /// The host's story: whether it is wanted, the one the player has
     /// already, where the fetching stands.
     story_wanted: bool,
@@ -279,12 +281,20 @@ impl Client {
             sent_ms: f64::MIN,
             ping_sent_ms: f64::MIN,
             heard_ms: f64::MIN,
+            world: None,
             story_wanted: false,
             story_have: None,
             story: Fetch::Off,
             fetching: None,
             story_asked_ms: f64::MIN,
         })
+    }
+
+    /// Tells the session this game's world (the host's game does).
+    pub fn tell_world(&mut self, world: &WorldState) {
+        if self.phase == Phase::Joined {
+            self.send(&Message::World(*world));
+        }
     }
 
     /// Asks for the host's story once in the session; `have` is the one
@@ -544,6 +554,7 @@ impl Client {
                     self.ping_ms = Some(took);
                 }
             }
+            Message::World(world) if self.server_run.is_some() => self.world = Some((world, now_ms)),
             Message::StoryIs { id, size } if self.server_run.is_some() => self.story_is(id, size, now_ms),
             Message::StoryPart { id, index, bytes } if self.server_run.is_some() => {
                 self.story_part(id, index, &bytes, now_ms);

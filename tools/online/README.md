@@ -24,6 +24,7 @@ without any of it.
    | Host address | on the joining PCs: the host's address |
    | Port | any free UDP port from 1024 to 65535, typed; the same number everywhere (47600 unless you change it) |
    | Open to the internet | the host: 1 to let friends outside the home network in (see below) |
+   | Host's clock and weather | 1 (as it comes): everyone's game is kept at the host's time of day and weather; 0: each keeps its own |
    | Indicator | 1 (as it comes): a small sign at the top left corner of the game while a session is asked for; 0: none |
    | Player name | what the others see |
    | Session password | the same word for everyone; only those who have it get in |
@@ -270,10 +271,32 @@ If the app says the game's saves were not found, the layer keeps them
 somewhere unusual: write `saves_folder=<the folder the save containers are
 in>` into `6m.txt`.
 
+Without the app and without a game running, the `story` program does the
+same moves by hand (`cargo run -p victory-online --example story`): `story
+where <the layer's data folder>`, `status`, `place`, `back`.
+
 This is the first step of bringing the worlds together. It has been tried
 on stand-in games, not yet in a real one. After it, each game still runs
 its own world from that save on: what one player does in a mission does
 not yet happen in the other's.
+
+## The host's clock and weather
+
+While a session runs, the host's game tells its clock and its weather once
+a second, and every joined game is set to them: the clock when it is more
+than a minute and a half of the game's time off (it runs by itself in
+between), the weather whenever it differs, held there so that the joined
+game's own weather does not wander. A game that leaves the session has its
+weather given back. Only the game on the host's own PC is believed about
+the world. `VICTORY_ONLINE_CLOCK=0` (the menu's row; `clock=n` in the app's
+`6m.txt`) turns it off for that player.
+
+For trying it alone, a server that is not in a game can tell a world of its
+own: `xmem-online-server --clock 03:00 [--weather <type>[,<next>,<mix>]]`
+(weather types by their hashes in hex, as the test player prints a host's:
+"the host's world: clock 14:32, weather ... to ... at 0.25").
+
+Not yet tried in a real game.
 
 ## The indicator
 

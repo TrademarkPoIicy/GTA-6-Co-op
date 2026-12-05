@@ -255,3 +255,54 @@ fn a_joining_player_fetches_the_hosts_story() {
     assert!(!run(&mut server, &mut [&mut stranger], &mut now, |c| c[0].story != Fetch::Asking));
     drop(guest);
 }
+
+/// The host's world reaches everyone else in the session: from the host's
+/// own game through the server, or from a server told to tell one itself.
+#[test]
+fn the_hosts_clock_and_weather_reach_the_others() {
+    use victory_online::proto::WorldState;
+
+    let noon = WorldState {
+        hour: 12,
+        minute: 30,
+        second: 15,
+        weather: 0x97aa_0a79,
+        weather_next: 0x36a8_3d84,
+        weather_mix: 0.5,
+    };
+    let (mut server, addr) = server("pw", 16);
+    let mut host = Client::connect(&addr, "Host", "pw").expect("host");
+    let mut guest = Client::connect(&addr, "Guest", "pw").expect("guest");
+    let mut now = 1000.0;
+    assert!(run(&mut server, &mut [&mut host, &mut guest], &mut now, |c| c
+        .iter()
+        .all(|c| c.phase == Phase::Joined)));
+    assert!(guest.world.is_none());
+    host.tell_world(&noon);
+    assert!(run(&mut server, &mut [&mut host, &mut guest], &mut now, |c| c[1].world.is_some()));
+    assert_eq!(guest.world.expect("told").0, noon);
+    assert!(host.world.is_none(), "not told back to the one who told it");
+
+    // A server that tells a world of its own tells everyone, and takes no
+    // other.
+    let night = WorldState { hour: 3, minute: 0, second: 0, ..noon };
+    let (mut alone, addr) = server_with(|s| s.tell_world(Some(night)));
+    let mut a = Client::connect(&addr, "A", "pw").expect("a");
+    let mut b = Client::connect(&addr, "B", "pw").expect("b");
+    let mut told = false;
+    for _ in 0..4 {
+        a.tell_world(&noon);
+        if run(&mut alone, &mut [&mut a, &mut b], &mut now, |c| c.iter().all(|c| c.world.is_some())) {
+            told = true;
+            break;
+        }
+    }
+    assert!(told, "the server's own world reached both");
+    assert_eq!((a.world.expect("told").0, b.world.expect("told").0), (night, night));
+}
+
+fn server_with(set: impl FnOnce(&mut Server)) -> (Server, String) {
+    let (mut server, addr) = server("pw", 16);
+    set(&mut server);
+    (server, addr)
+}

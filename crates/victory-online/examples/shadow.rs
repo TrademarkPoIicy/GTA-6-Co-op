@@ -375,6 +375,7 @@ fn main() {
     let mut stepped = 0.0f64;
     let start = Instant::now();
     let mut phase = Phase::Off;
+    let mut world_said = None;
     let mut seen: VecDeque<(f64, PlayerState)> = VecDeque::new();
     let mut said = Instant::now();
     loop {
@@ -477,6 +478,17 @@ fn main() {
         if client.phase != phase {
             phase = client.phase;
             println!("{phase:?}{}\r", client.id.map_or(String::new(), |id| format!(", as player {}", id + 1)));
+        }
+        // The host's world, said when its minute or its weather changes.
+        if let Some((world, _)) = client.world {
+            let now = (world.hour, world.minute, world.weather, world.weather_next);
+            if world_said != Some(now) {
+                world_said = Some(now);
+                println!(
+                    "the host's world: clock {:02}:{:02}, weather {:08x} to {:08x} at {:.2}\r",
+                    world.hour, world.minute, world.weather, world.weather_next, world.weather_mix
+                );
+            }
         }
         if said.elapsed() >= Duration::from_secs(5) {
             said = Instant::now();

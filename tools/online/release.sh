@@ -44,10 +44,15 @@ app=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/6m-app.XXXXXX")
 mkdir -p "$app/6M"
 cp -f target/release-win/x86_64-pc-windows-msvc/release/sixm.exe "$app/6M/6M.exe"
 cp -f target/release-win/x86_64-pc-windows-msvc/release/sixm_hook.dll "$app/6M/sixm_hook.dll"
+# The saves' moves by hand (whose story is in place; the own saves back),
+# for when no game runs.
+cp -f target/release-win/x86_64-pc-windows-msvc/release/examples/story.exe "$app/6M/6M-saves.exe"
 rm -f "$out/6M-windows.zip" "$out/6M-linux.tar.gz"
 # Archives keep who owned the files: not the builder's name or numbers.
 ( cd "$app" && zip -q -X -r "$out/6M-windows.zip" 6M )
 cp -f tools/online/6M.sh "$app/6M/6M.sh"
+rm -f "$app/6M/6M-saves.exe"
+cp -f target/release-host/release/examples/story "$app/6M/6M-saves"
 tar --owner=0 --group=0 --numeric-owner -czf "$out/6M-linux.tar.gz" -C "$app" 6M
 ( cd "$out" && sha256sum 6M-windows.zip 6M-linux.tar.gz 6M-server-linux 6M-test-player-linux 6M-server-windows.exe 6M-test-player-windows.exe > SHA256SUMS.txt )
 # Nothing of this machine in them.

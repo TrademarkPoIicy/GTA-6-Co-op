@@ -181,6 +181,33 @@ pub enum Refusal {
     TestOff = 3,
 }
 
+/// The host's world, for everyone in the session: the game's clock and
+/// its weather (two weather types, by the game's own names for them as
+/// hashes, and how far it is from the first to the second, 0 to 1).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct WorldState {
+    pub hour: u8,
+    pub minute: u8,
+    pub second: u8,
+    pub weather: u32,
+    pub weather_next: u32,
+    pub weather_mix: f32,
+}
+
+impl WorldState {
+    /// The clock as seconds since midnight.
+    pub fn seconds(&self) -> i32 {
+        i32::from(self.hour) * 3600 + i32::from(self.minute) * 60 + i32::from(self.second)
+    }
+
+    /// How far this clock is from `other`'s, in seconds, the short way
+    /// round midnight.
+    pub fn clock_apart(&self, other: &WorldState) -> i32 {
+        let apart = (self.seconds() - other.seconds()).rem_euclid(86_400);
+        apart.min(86_400 - apart)
+    }
+}
+
 /// The body of one packet.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Message {
@@ -210,6 +237,9 @@ pub enum Message {
     /// A player's clock, sent back as it came in [`Message::Pong`].
     Ping(u32),
     Pong(u32),
+    /// The host's world as it is now (its clock, its weather): from the
+    /// host's game to the server, and from the server to everyone else.
+    World(WorldState),
     /// A player asks what story the host shares.
     StoryAsk,
     /// The story the host shares: its id and size in bytes (0: none).
@@ -234,6 +264,7 @@ const BYE: u8 = 7;
 const PING: u8 = 8;
 const PONG: u8 = 9;
 const CHALLENGE: u8 = 10;
+const WORLD: u8 = 15;
 const STORY_ASK: u8 = 11;
 const STORY_IS: u8 = 12;
 const STORY_GET: u8 = 13;
@@ -433,6 +464,15 @@ impl Message {
                 w.u32(*t);
                 PONG
             }
+            Message::World(world) => {
+                w.u8(world.hour);
+                w.u8(world.minute);
+                w.u8(world.second);
+                w.u32(world.weather);
+                w.u32(world.weather_next);
+                w.f32(world.weather_mix);
+                WORLD
+            }
             Message::StoryAsk => STORY_ASK,
             Message::StoryIs { id, size } => {
                 w.0.extend(id);
@@ -520,6 +560,20 @@ impl Message {
             BYE => Message::Bye,
             PING => Message::Ping(r.u32()?),
             PONG => Message::Pong(r.u32()?),
+            WORLD => {
+                let world = WorldState {
+                    hour: r.u8()?,
+                    minute: r.u8()?,
+                    second: r.u8()?,
+                    weather: r.u32()?,
+                    weather_next: r.u32()?,
+                    weather_mix: r.f32()?,
+                };
+                if world.hour > 23 || world.minute > 59 || world.second > 59 || !(0.0..=1.0).contains(&world.weather_mix) {
+                    return None;
+                }
+                Message::World(world)
+            }
             STORY_ASK => Message::StoryAsk,
             STORY_IS => Message::StoryIs {
                 id: r.take()?,
@@ -552,6 +606,26 @@ mod tests {
     fn round(m: Message) {
         let (kind, body) = m.encode();
         assert_eq!(Message::decode(kind, &body), Some(m));
+    }
+
+    #[test]
+    fn the_hosts_world_comes_back_as_sent_and_a_clock_that_is_none_is_refused() {
+        let world = WorldState {
+            hour: 23,
+            minute: 59,
+            second: 30,
+            weather: 0x97aa_0a79,
+            weather_next: 0x36a8_3d84,
+            weather_mix: 0.25,
+        };
+        round(Message::World(world));
+        let (kind, mut body) = Message::World(world).encode();
+        body[0] = 24;
+        assert_eq!(Message::decode(kind, &body), None);
+        // Half a minute to midnight and half a minute past are a minute apart.
+        let past = WorldState { hour: 0, minute: 0, second: 30, ..world };
+        assert_eq!(world.clock_apart(&past), 60);
+        assert_eq!(past.clock_apart(&world), 60);
     }
 
     #[test]

@@ -58,6 +58,8 @@ fn main() {
     let mut key = std::env::var("XMEM_ONLINE_KEY").unwrap_or_default();
     let mut players = proto::MAX_PLAYERS;
     let (mut internet, mut check, mut test_players) = (false, false, true);
+    // A world this server tells by itself, for trying a joined game alone.
+    let mut world: Option<proto::WorldState> = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let mut value = |what: &str| {
@@ -73,9 +75,49 @@ fn main() {
             "--internet" => internet = true,
             "--check" => check = true,
             "--no-test" => test_players = false,
+            // --clock HH:MM[:SS]: the clock every joined game is set to.
+            "--clock" => {
+                let text = value("a time, HH:MM");
+                let mut parts = text.split(':').map(|p| p.parse::<u8>().ok());
+                let (hour, minute, second) = (
+                    parts.next().flatten().filter(|h| *h < 24),
+                    parts.next().flatten().filter(|m| *m < 60),
+                    parts.next().flatten().filter(|s| *s < 60).unwrap_or(0),
+                );
+                let (Some(hour), Some(minute)) = (hour, minute) else {
+                    eprintln!("--clock needs a time as HH:MM");
+                    std::process::exit(2);
+                };
+                world = Some(proto::WorldState {
+                    hour,
+                    minute,
+                    second,
+                    ..world.unwrap_or_default()
+                });
+            }
+            // --weather TYPE[,NEXT[,MIX]]: the weather with it, the types by
+            // their hashes in hex (as a host's game tells them), the mix
+            // from 0 to 1.
+            "--weather" => {
+                let text = value("a weather type's hash in hex");
+                let mut parts = text.split(',');
+                let hash = |p: Option<&str>| p.and_then(|p| u32::from_str_radix(p.trim_start_matches("0x"), 16).ok());
+                let Some(weather) = hash(parts.next()) else {
+                    eprintln!("--weather needs a weather type's hash in hex");
+                    std::process::exit(2);
+                };
+                let next = hash(parts.next()).unwrap_or(weather);
+                let mix = parts.next().and_then(|p| p.parse::<f32>().ok()).unwrap_or(0.0).clamp(0.0, 1.0);
+                world = Some(proto::WorldState {
+                    weather,
+                    weather_next: next,
+                    weather_mix: mix,
+                    ..world.unwrap_or_default()
+                });
+            }
             _ => {
                 eprintln!(
-                    "usage: xmem-online-server [--port N] [--key PASSWORD] [--players N] [--internet] [--check] [--no-test]"
+                    "usage: xmem-online-server [--port N] [--key PASSWORD] [--players N] [--internet] [--check] [--no-test] [--clock HH:MM] [--weather HASH[,HASH,MIX]]"
                 );
                 std::process::exit(2);
             }
@@ -93,6 +135,13 @@ fn main() {
     };
     server.log_to(|line| println!("{line}"));
     server.allow_test_players(test_players);
+    if let Some(world) = world {
+        println!(
+            "telling every joined game this world: clock {:02}:{:02}:{:02}, weather {:08x} to {:08x} at {:.2}",
+            world.hour, world.minute, world.second, world.weather, world.weather_next, world.weather_mix
+        );
+        server.tell_world(Some(world));
+    }
     println!(
         "xmem online session server on UDP port {port}, up to {} players, {}",
         players.clamp(1, proto::MAX_PLAYERS),
