@@ -15,8 +15,9 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/TrademarkPoIicy/The-Beginning-of-6M/main/tools/online/get.sh | XMEM_GAME=/path/to/xmem bash
 #
-# SIXM_HOME=<folder> puts it elsewhere than ~/6M. Nothing of the game is
-# downloaded or included: only this project's own programs.
+# SIXM_HOME=<folder> puts it elsewhere than ~/6M; SIXM_DESKTOP=0 makes no
+# desktop icons. Nothing of the game is downloaded or included: only this
+# project's own programs.
 set -euo pipefail
 repo=${SIXM_REPO:-TrademarkPoIicy/The-Beginning-of-6M}
 dest=${SIXM_HOME:-$HOME/6M}
@@ -46,7 +47,7 @@ case "$terminal" in
   */konsole|*/xterm) run="$terminal -e";;
   *) run="";;
 esac
-if [ -d "$HOME/Desktop" ]; then
+if [ "${SIXM_DESKTOP:-1}" != 0 ] && [ -d "$HOME/Desktop" ]; then
   entry=$HOME/Desktop/6M-test-player.desktop
   {
     echo "[Desktop Entry]"
@@ -74,7 +75,7 @@ if [ -n "${XMEM_GAME:-}" ]; then
   fi
   # The checkout's own toolchain files and driver: the program is built against them.
   ln -sfn "$(cd "$XMEM_GAME" && pwd)/deps" "$dest/src/deps"
-  XMEM_GAME=$(cd "$XMEM_GAME" && pwd) "$dest/src/tools/online/install.sh" "$dest/app"
+  XMEM_GAME=$(cd "$XMEM_GAME" && pwd) DESKTOP=${SIXM_DESKTOP:-1} "$dest/src/tools/online/install.sh" "$dest/app"
   echo
   echo "6M: installed. Start it with the \"The Beginning of 6M\" desktop icon or $dest/app/start.sh;"
   echo "    in the game press F1: the first rows are Online (host or join)."
