@@ -173,6 +173,8 @@ natives! {
     GetClockHours = 0x3d4e_6e66_37d3_0df7 @ 0x3cd_0e10;
     GetClockMinutes = 0x47dc_2440_b1e9_ddce @ 0x3cd_0e60;
     SetClockTime = 0x04d2_1127_c5ad_3a60 @ 0x3cd_69a0;
+    HasCollisionLoadedAroundEntity = 0xad46_30a3_414e_9ff6 @ 0x3c0_ce60;
+    GetGroundZAndNormalFor3dCoord = 0x9ce6_1954_d5d6_3565 @ 0x3e8_5910;
     GetClockSeconds = 0x9d4a_0f7f_49ef_e541 @ 0x3cd_0f00;
     GetCurrWeatherState = 0xcbd0_eb0d_f539_864d @ 0x3e8_89d0;
     SetCurrWeatherState = 0x5e21_92a2_05c1_c357 @ 0x3e9_2010;

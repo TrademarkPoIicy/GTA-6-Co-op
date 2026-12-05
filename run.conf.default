@@ -48,6 +48,13 @@ VICTORY_ONLINE_INTERNET=
 # label: Test players
 VICTORY_ONLINE_TEST=
 
+# When you join someone's session, your character is put beside the host
+# (about 5 m away) once, at the start, unless you are near them already or in
+# a vehicle. 0: you stay where you are.
+# choices: 1|0
+# label: Start beside the host
+VICTORY_ONLINE_BESIDE=1
+
 # One clock and one weather for everyone: the host's. While you host, your
 # game's time of day and weather are told to the session; while you are in
 # someone's session, your game is set to theirs (and gets its own weather

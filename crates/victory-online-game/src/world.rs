@@ -743,6 +743,8 @@ unsafe fn asks_model(native: Native, model: u64) -> bool {
 struct World {
     avatars: Vec<Avatar>,
     sampled_ms: f64,
+    /// Joined: where the putting of the player beside the host stands.
+    beside: Beside,
     /// When the world's clock and weather were last told or followed.
     world_ms: f64,
     /// Joined: the weather is held at the host's (to be let go at the end).
@@ -761,6 +763,7 @@ struct World {
 static WORLD: Mutex<World> = Mutex::new(World {
     avatars: Vec::new(),
     sampled_ms: f64::MIN,
+    beside: Beside::NotYet { since_ms: f64::MIN },
     world_ms: f64::MIN,
     weather_held: false,
     was: None,
@@ -894,6 +897,131 @@ unsafe fn sample(world: &mut World, me: Entity, now: f64) -> Option<PlayerState>
             None => world.car_was = None,
         }
         Some(state)
+    }
+}
+
+/// A joined player is put beside the host once, at the start of the
+/// session: where that stands.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Beside {
+    /// The host is not known yet (or the player is not in the world).
+    NotYet { since_ms: f64 },
+    /// The player was moved to `to` and is held still there until the
+    /// ground under them is loaded.
+    Held { to: Vec3, since_ms: f64 },
+    /// Done for this session (moved, near already, or given up).
+    Done,
+}
+
+/// How far from the host a joined player is put, and how near they must be
+/// already for nothing to be done.
+const BESIDE_M: f32 = 5.0;
+const NEAR_ALREADY_M: f32 = 30.0;
+/// The player is held still at least this long after the move, and at most
+/// this long if the ground does not say it is loaded.
+const HELD_AT_LEAST_MS: f64 = 1_500.0;
+const HELD_AT_MOST_MS: f64 = 12_000.0;
+/// Waiting for the host to be known, or for the player to be on foot, is
+/// given up after this long: the player stays where they are.
+const BESIDE_GIVEN_UP_MS: f64 = 90_000.0;
+
+/// The ground's height under `at` (looked for from a little above), if the
+/// ground there is loaded.
+///
+/// # Safety
+/// On the title's script thread.
+unsafe fn ground_under(at: Vec3) -> Option<f32> {
+    let (mut height, mut normal) = (0f32, [0f32; 4]);
+    // SAFETY: a command of the title, on its script thread; it writes the
+    // height and the ground's normal into the two places it is given.
+    let found = unsafe {
+        call(
+            Native::GetGroundZAndNormalFor3dCoord,
+            Args::new()
+                .vector([at[0], at[1], at[2] + 2.0])
+                .cell(&raw mut height as u64)
+                .cell(&raw mut normal as u64),
+        )
+    }?;
+    (found[0] & 1 != 0 && height.is_finite()).then_some(height)
+}
+
+/// Joined: puts the player beside the host, once, at the start of the
+/// session. The host is the first of the others (the one who was in the
+/// session first). On foot only; held still until the ground is there, so
+/// that a player moved far does not fall through a world not yet loaded.
+///
+/// # Safety
+/// On the title's script thread; `me` is the player's own character.
+unsafe fn go_beside_the_host(world: &mut World, me: Entity, mine: Option<&PlayerState>, views: &[View], now: f64) {
+    // SAFETY (whole body): commands of the title, on its script thread.
+    unsafe {
+        match world.beside {
+            Beside::Done => {}
+            Beside::NotYet { since_ms } => {
+                if !victory_online::beside_the_host() {
+                    world.beside = Beside::Done;
+                    return;
+                }
+                if since_ms == f64::MIN {
+                    world.beside = Beside::NotYet { since_ms: now };
+                    return;
+                }
+                if now - since_ms > BESIDE_GIVEN_UP_MS {
+                    world.beside = Beside::Done;
+                    return;
+                }
+                // The player's own place is read every so often; the host's
+                // must be known and fresh.
+                let (Some(mine), Some(host)) = (mine, views.iter().min_by_key(|v| v.id)) else {
+                    return;
+                };
+                if mine.has(flag::IN_VEHICLE) || mine.has(flag::DEAD) {
+                    return;
+                }
+                let there = if host.state.has(flag::IN_VEHICLE) {
+                    host.state.vehicle.position
+                } else {
+                    host.state.position
+                };
+                let apart = ((mine.position[0] - there[0]).powi(2) + (mine.position[1] - there[1]).powi(2)).sqrt();
+                if apart <= NEAR_ALREADY_M && (mine.position[2] - there[2]).abs() <= NEAR_ALREADY_M {
+                    world.beside = Beside::Done;
+                    return;
+                }
+                // To the host's right, facing the way the host faces.
+                let heading = host.state.heading;
+                let to = [
+                    there[0] + BESIDE_M * heading.cos(),
+                    there[1] + BESIDE_M * heading.sin(),
+                    there[2] + 1.0,
+                ];
+                call(Native::FreezeEntityPosition, Args::new().entity(me).flag(true));
+                place(me, to, heading);
+                tracing::info!(host = %host.name, metres = apart as i32, "online: the player is put beside the host");
+                world.beside = Beside::Held { to, since_ms: now };
+            }
+            Beside::Held { to, since_ms } => {
+                let held = now - since_ms;
+                if held < HELD_AT_LEAST_MS {
+                    return;
+                }
+                let loaded = call(Native::HasCollisionLoadedAroundEntity, Args::new().entity(me))
+                    .is_some_and(|r| r[0] & 1 != 0);
+                let ground = if loaded { ground_under(to) } else { None };
+                if ground.is_none() && held < HELD_AT_MOST_MS {
+                    return;
+                }
+                // On the ground there, if it was found; else where the host
+                // stood, a little above.
+                if let Some(height) = ground {
+                    let heading = call(Native::GetEntityHeading, Args::new().entity(me)).map_or(0.0, float_of);
+                    place(me, [to[0], to[1], height + 1.0], heading);
+                }
+                call(Native::FreezeEntityPosition, Args::new().entity(me).flag(false));
+                world.beside = Beside::Done;
+            }
+        }
     }
 }
 
@@ -1038,6 +1166,13 @@ pub(super) unsafe fn tick() {
             }
             world.avatars.clear();
             let_weather_go(world);
+            // The next session starts beside its host anew.
+            if let Beside::Held { .. } = world.beside
+                && let Some(me) = call(Native::PlayerPedId, Args::new()).and_then(entity_of)
+            {
+                call(Native::FreezeEntityPosition, Args::new().entity(me).flag(false));
+            }
+            world.beside = Beside::NotYet { since_ms: f64::MIN };
             return;
         }
         let now = victory_online::clock_ms();
@@ -1063,6 +1198,7 @@ pub(super) unsafe fn tick() {
             }
         }
         let views = victory_online::views();
+        go_beside_the_host(world, me, mine.as_ref(), &views, now);
         // Who left, or is not shown any more.
         world.avatars.retain_mut(|avatar| {
             let stays = views.iter().any(|v| v.id == avatar.player);

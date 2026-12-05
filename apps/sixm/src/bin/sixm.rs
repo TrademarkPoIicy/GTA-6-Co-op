@@ -355,6 +355,12 @@ mod app {
         if !named.is_empty() {
             session.push_str(&format!("VICTORY_ONLINE_SAVES={named}\n"));
         }
+        // Joined, the player starts beside the host: unless `beside=n` is
+        // written into the kept answers (6m.txt).
+        session.push_str(&format!(
+            "VICTORY_ONLINE_BESIDE={}\n",
+            u8::from(or("beside", "y") != "n")
+        ));
         // The host's clock and weather for everyone: on unless `clock=n`
         // is written into the kept answers (6m.txt).
         session.push_str(&format!(

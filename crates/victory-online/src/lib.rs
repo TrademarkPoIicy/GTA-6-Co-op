@@ -61,6 +61,9 @@ pub struct Settings {
     /// on unless 0). Host: the game's clock and weather are told to the
     /// session. Join: this game is set to them.
     pub clock: bool,
+    /// Join: at the start of the session the player is put beside the host
+    /// (`VICTORY_ONLINE_BESIDE`; on unless 0).
+    pub beside: bool,
     /// The story (`VICTORY_ONLINE_STORY=1`). Host: those who join may fetch
     /// a copy of the host's saves. Join: the host's story is fetched and
     /// kept ready beside the player's own saves (see [`story`]).
@@ -100,6 +103,7 @@ impl Default for Settings {
             test: false,
             indicator: true,
             clock: true,
+            beside: true,
             story: false,
             saves: String::new(),
         }
@@ -131,6 +135,7 @@ impl Settings {
             test: text("VICTORY_ONLINE_TEST").as_deref() == Some("1"),
             indicator: text("VICTORY_ONLINE_INDICATOR").as_deref() != Some("0"),
             clock: text("VICTORY_ONLINE_CLOCK").as_deref() != Some("0"),
+            beside: text("VICTORY_ONLINE_BESIDE").as_deref() != Some("0"),
             story: text("VICTORY_ONLINE_STORY").as_deref() == Some("1"),
             saves: text("VICTORY_ONLINE_SAVES").unwrap_or_default(),
         }
@@ -794,6 +799,12 @@ pub fn world_part() -> WorldPart {
     }
 }
 
+/// Whether the game is to put its player beside the host at the start of
+/// the session: joined (not hosting), and the setting is on.
+pub fn beside_the_host() -> bool {
+    lock(&LAST).as_ref().is_some_and(|s| s.mode == Mode::Join && s.beside)
+}
+
 /// Hosting: the game's world as it is now, for the session to tell.
 pub fn tell_world(world: WorldState) {
     if let Some(session) = lock(&SESSION).as_ref() {
@@ -907,6 +918,7 @@ mod tests {
                 test: false,
                 indicator: true,
                 clock: true,
+                beside: true,
                 story: false,
                 saves: String::new(),
             }

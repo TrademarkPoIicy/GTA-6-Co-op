@@ -10,8 +10,10 @@
 #             (one way) and puts a stand-in into the game (the other way).
 #             The test player is also told the host's clock and weather.
 #   2. join:  a session server and a test player run on this PC, the server
-#             telling a clock of its own (03:00); the app joins that session,
-#             the stand-in is made again, and the game's clock follows.
+#             telling a clock of its own (03:00), the test player 150 m
+#             away; the app joins that session: the game's player is put
+#             beside the test player, the stand-in is made again, and the
+#             game's clock follows.
 #   3. story: the game is ended, an older save of this PC's own (the oldest
 #             backup beside the newest) is put in place as if it were a
 #             host's story, the game is started again and its Continue
@@ -174,7 +176,10 @@ check "the game is still running after hosting" test -n "$(game_pid)"
 said "2. the app joins (a server on port $((port + 1)) that tells the clock 03:00)"
 "$server" --port $((port + 1)) --key gametest-pw2 --clock 03:00 ${weather:+--weather "$weather"} > "$run/server2.log" 2>&1 &
 pids+=($!)
-"$player" "127.0.0.1:$((port + 1))" --key gametest-pw2 --name Walker --circle 3 > "$run/player2.log" 2>&1 &
+# The walker stands for the host: 150 m east of where the game's player is,
+# so that the joining game's player is put beside it.
+far=$(echo "$first_place" | sed -n 's/at \[\([-0-9.]*\), \([-0-9.]*\), \([-0-9.]*\)\]/\1 \2 \3/p' | awk '{printf "%.1f,%.1f,%.1f", $1 + 150, $2, $3}')
+"$player" "127.0.0.1:$((port + 1))" --key gametest-pw2 --name Walker ${far:+--at "$far"} --circle 3 > "$run/player2.log" 2>&1 &
 pids+=($!)
 mkfifo "$run/answers2"
 "$run/6M/6M.sh" < "$run/answers2" > "$run/app2.log" 2>&1 &
@@ -191,6 +196,12 @@ check "the app shows who else is there" grep -q "Walker" "$run/app2.log"
 before=$(grep -c "is here" "$run/6M/6m.log")
 for _ in $(seq 50); do [ "$(grep -c "is here" "$run/6M/6m.log")" -gt "$before" ] && break; sleep 0.5; done
 check "the game made a stand-in for the walker" test "$(grep -c "is here" "$run/6M/6m.log")" -gt "$before"
+wait_for 20 "put beside the host" "$run/6M/6m.log"
+check "the game's player was put beside the one who was there first" grep -q "the player is put beside the host" "$run/6M/6m.log"
+sleep 16
+said "      the walker is $(place_of "$run/player2.log"); it sees the game's player: $(grep ' is at ' "$run/player2.log" | tail -1 | tr -d '\r')"
+shot 5a-put-beside-the-host
+check "the game is still running after the move" test -n "$(game_pid)"
 wait_for 10 "follow the host's" "$run/6M/6m.log"
 check "the game's clock was set to the one the session tells" grep -q "this game's clock and weather follow the host's" "$run/6M/6m.log"
 sleep 10

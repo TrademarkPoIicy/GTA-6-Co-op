@@ -41,6 +41,9 @@ Each player keeps their own settings. (The saves change only while the
 game is closed, so that a running game never saves one story over the
 other.)
 
+**Beside the host.** A player who joins is put about 5 m beside the host at
+the start of the session (not yet tried in a real game).
+
 **The host's clock and weather.** While playing, everyone's game is kept at
 the host's time of day and weather: the host's game tells them once a
 second, a joined game is set to them (and has its own weather back when it

@@ -24,6 +24,7 @@ without any of it.
    | Host address | on the joining PCs: the host's address |
    | Port | any free UDP port from 1024 to 65535, typed; the same number everywhere (47600 unless you change it) |
    | Open to the internet | the host: 1 to let friends outside the home network in (see below) |
+   | Start beside the host | 1 (as it comes): joining, you are put about 5 m beside the host once; 0: you stay where you are |
    | Host's clock and weather | 1 (as it comes): everyone's game is kept at the host's time of day and weather; 0: each keeps its own |
    | Indicator | 1 (as it comes): a small sign at the top left corner of the game while a session is asked for; 0: none |
    | Player name | what the others see |
@@ -286,6 +287,16 @@ This is the first step of bringing the worlds together. It has been tried
 on stand-in games, not yet in a real one. After it, each game still runs
 its own world from that save on: what one player does in a mission does
 not yet happen in the other's.
+
+## Starting beside the host
+
+A player who joins is put about 5 m to the host's side, once, at the start
+of the session: not if they are within 30 m already, and not while in a
+vehicle (it waits up to a minute and a half for them to be on foot, then
+leaves them be). Moved far, they are held still for a moment until the
+ground there is loaded, then set on it. `VICTORY_ONLINE_BESIDE=0` (the
+menu's "Start beside the host" row; `beside=n` in the app's `6m.txt`) turns
+it off. Not yet tried in a real game.
 
 ## The host's clock and weather
 
